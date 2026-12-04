@@ -577,7 +577,7 @@ pub mod tests {
             access_token: jsonwebtoken::encode(
                 &header,
                 &claims,
-                &jsonwebtoken::EncodingKey::from_secret(b"test-secret"),
+                &jsonwebtoken::EncodingKey::from_secret(b"test-secret").expect("test key"),
             )
             .unwrap(),
             refresh_token: Some("refresh-token".to_owned()),
@@ -617,7 +617,7 @@ pub mod tests {
             access_token: jsonwebtoken::encode(
                 &header,
                 &claims,
-                &jsonwebtoken::EncodingKey::from_secret(b"test-secret"),
+                &jsonwebtoken::EncodingKey::from_secret(b"test-secret").expect("test key"),
             )
             .unwrap(),
             refresh_token: Some("refresh-token".to_owned()),
