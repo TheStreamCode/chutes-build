@@ -23,7 +23,7 @@ backon = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 fs2 = { workspace = true }
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 obfstr = { workspace = true }
 parking_lot = { workspace = true }
 rand = { workspace = true }

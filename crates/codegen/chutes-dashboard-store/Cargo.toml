@@ -6,9 +6,9 @@ edition.workspace = true
 description = "SQLite-backed persistent dashboard workspace: membership, layout ranks, grouping"
 
 [dependencies]
-# rusqlite 0.37 + bundled = self-contained SQLite (>= 3.50.2).
+# rusqlite 0.43 + bundled = self-contained SQLite (>= 3.54.0).
 # Keep in step with chutes-sqlite-journal (CVE-2025-29087/-3277/-6965 floor).
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 strum = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
