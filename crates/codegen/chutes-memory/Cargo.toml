@@ -27,8 +27,8 @@ parking_lot = { workspace = true }
 reqwest = { workspace = true }
 regex = { workspace = true }
 reqwest-middleware = { workspace = true }
-# rusqlite 0.37 + bundled = self-contained SQLite (>= 3.50.2) with FTS5.
-rusqlite = { version = "0.37", features = ["bundled"] }
+# rusqlite 0.43 + bundled = self-contained SQLite (>= 3.54.0) with FTS5.
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # sqlite-vec: vec0 virtual table for KNN vector search.
