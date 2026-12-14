@@ -111,14 +111,14 @@ futures-util = { workspace = true }
 urlencoding = { workspace = true }
 gethostname = { workspace = true }
 gcloud-storage = { workspace = true }
-git2 = { version = "0.20", default-features = false, features = [
+git2 = { version = "0.21", default-features = false, features = [
     "vendored-libgit2",
 ] }
 notify = { workspace = true }
 notify-debouncer-mini = { workspace = true }
 nucleo = { workspace = true }
 arc-swap = { workspace = true }
-infer = "0.15"
+infer = "0.19"
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp"] }
 moka = { workspace = true, features = ["future"] }
 dhat = { workspace = true, optional = true }
