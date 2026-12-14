@@ -121,13 +121,13 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-agent-client-protocol = { version = "0.10.4", features = ["unstable"] }
+agent-client-protocol = { version = "5.9.0", features = ["unstable"] }
 alacritty_terminal = "0.26.0"
-ansi-to-tui = "7.0.0"
+ansi-to-tui = "8.0.1"
 ansi-width = "0.1"
 anstyle = "1.0"
 anstyle-lossy = "1.1.4"
-anstyle-parse = "0.2"
+anstyle-parse = "1.0"
 anstyle-syntect = "1.0.4"
 anyhow = { version = "1", features = ["backtrace"] }
 arboard = "3.6"
@@ -139,10 +139,10 @@ async-openai = { version = "0.33.0", features = ["responses"] }
 async-stream = "0.3"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["macros", "ws"] }
-axum-server = "0.8"
+axum-server = "0.9"
 backon = { version = "1.6" }
 backtrace = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 blake3 = "1"
 bstr = "1"
 bytes = { version = "1", features = ["serde"] }
@@ -153,42 +153,42 @@ clap_complete = { version = "4" }
 colored_json = "5"
 core-foundation = "0.10"
 crc32fast = "1.4"
-criterion = "0.6"
+criterion = "0.8"
 crossbeam = "0.8"
-crossterm = "0.28"
+crossterm = "0.29"
 cryptify = "3.2"
-ctor = "0.4"
+ctor = "1.0"
 dashmap = "6"
 derive_more = { version = "2", features = ["add", "add_assign", "debug", "deref", "deref_mut", "display", "from", "from_str", "into", "into_iterator", "as_ref", "try_into"] }
 dhat = "0.3"
-dirs = "5.0"
-documented = "0.9"
+dirs = "6.0"
+documented = "0.10"
 dunce = "1"
-educe = "0.6.0"
+educe = "0.8.2"
 encoding_rs = "0.8.35"
 env_logger = "0.11"
 eventsource-stream = "0.2"
 fastrace = { version = "0.7" }
-fastrace-opentelemetry = { version = "0.18" }
-fastrace-reqwest = { version = "0.2" }
-fastrace-tonic = { version = "0.1" }
+fastrace-opentelemetry = { version = "0.19" }
+fastrace-reqwest = { version = "0.3" }
+fastrace-tonic = { version = "0.2" }
 fastrand = "2"
 filetime = "0.2.25"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-fontdb = "0.23"
+fontdb = "0.24"
 fs2 = "0.4"
 futures = "0.3"
 futures-util = "0.3"
 fuzzy-matcher = "0.3.7"
 gcloud-storage = { version = "1.3.0", default-features = false, features = ["auth", "jwt-aws-lc-rs", "external-account"] }
 gethostname = "1"
-git2 = "0.20"
-gix = { version = "0.83", default-features = false, features = ["sha1"] }
+git2 = "0.21"
+gix = { version = "0.84", default-features = false, features = ["sha1"] }
 glob = "0.3"
 globset = "0.4"
-hmac = "0.12"
-htmd = "0.5.4"
-html-escape = "0.2"
+hmac = "0.13"
+htmd = "0.7.0"
+html-escape = "0.3"
 http = "1"
 http-body-util = "0.1"
 httparse = "1"
@@ -199,11 +199,11 @@ indexmap = { version = "2", features = ["serde"] }
 indicatif = "0.18"
 infer = "0.19.0"
 insta = "1"
-itertools = "0.14"
-jsonschema = "0.30.0"
-kamadak-exif = "0.5"
+itertools = "0.15"
+jsonschema = "0.49.9"
+kamadak-exif = "0.6"
 libc = "0.2"
-linkify = "0.10"
+linkify = "0.12"
 lipsum = "0.9"
 log = { version = "0.4", features = ["kv", "kv_unstable"] }
 loom = "0.7"
@@ -212,23 +212,23 @@ mermaid-to-svg = { path = "third_party/mermaid-to-svg" }
 minijinja = "2.9"
 mockito = "1"
 moka = "0.12"
-nix = { version = "0.30", features = ["poll", "process", "signal", "sched", "term", "mount", "fs", "ioctl", "mman", "reboot", "user"] }
-notify = "8"
-notify-debouncer-mini = "0.6"
+nix = { version = "0.31", features = ["poll", "process", "signal", "sched", "term", "mount", "fs", "ioctl", "mman", "reboot", "user"] }
+notify = "9"
+notify-debouncer-mini = "0.8"
 nucleo = { git = "https://github.com/helix-editor/nucleo.git", rev = "5b74652" }
 num_cpus = "1"
 oauth2 = "5"
 obfstr = "0.4"
 once_cell = "1"
-opentelemetry = "0.32"
-opentelemetry-http = { version = "0.32", features = ["reqwest-blocking"] }
-opentelemetry-otlp = { version = "0.32", features = ["grpc-tonic", "reqwest-blocking-client", "tls-roots"] }
-opentelemetry-proto = { version = "0.32", features = ["gen-tonic"] }
-opentelemetry_sdk = { version = "0.32.1", features = ["spec_unstable_metrics_views"] }
-parking_lot = "0.12.4"
+opentelemetry = "0.33"
+opentelemetry-http = { version = "0.33", features = ["reqwest-blocking"] }
+opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "reqwest-blocking-client", "tls-roots"] }
+opentelemetry-proto = { version = "0.33", features = ["gen-tonic"] }
+opentelemetry_sdk = { version = "0.33.1", features = ["spec_unstable_metrics_views"] }
+parking_lot = "0.13.0"
 pbjson-build = "0.9"
 pdf_oxide = { version = "0.3.43", features = ["rendering"] }
-petgraph = { version = "0.6.5", default-features = false, features = ["serde-1", "stable_graph"] }
+petgraph = { version = "0.8.3", default-features = false, features = ["serde-1", "stable_graph"] }
 portable-pty = "0.9"
 pprof = "0.15"
 pretty_assertions = "1"
@@ -237,49 +237,49 @@ prost = "0.14"
 prost-build = "0.14"
 prost-reflect = "0.16"
 pulldown-cmark = "0.13"
-quick-xml = "0.41"
-rand = "0.9"
-ratatui = { version = "0.29" }
+quick-xml = "0.42"
+rand = "0.10"
+ratatui = { version = "0.30" }
 ratatui-core = "0.1"
 rayon = "1"
-rcgen = { version = "0.13", features = ["pem"] }
+rcgen = { version = "0.14", features = ["pem"] }
 reflink-copy = "0.1"
 regex = "1"
 reqwest = { version = "0.12", features = ["rustls-tls", "stream", "json", "multipart", "http2", "blocking", "socks"], default-features = false }
-reqwest-middleware = { version = "0.4.1", features = ["json", "multipart"] }
-resvg = { version = "0.47", default-features = false, features = ["text"] }
+reqwest-middleware = { version = "0.5.1", features = ["json", "multipart"] }
+resvg = { version = "0.51", default-features = false, features = ["text"] }
 rhai = { version = "1.25", features = ["serde"] }
 ring = "0.17"
-rsa = "0.9"
-rstest = "0.25"
-runfiles = "0.1"
+rsa = "0.10"
+rstest = "0.29"
+runfiles = "0.4"
 rustc-hash = "2"
 rustls = { version = "0.23", features = ["aws-lc-rs"] }
 rustls-native-certs = "0.8"
 same-file = "1"
 schemars = "1"
-scraper = "0.23"
+scraper = "0.29"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"
 serde_yaml = "0.9"
-serial_test = "3"
-sha1 = "0.10"
+serial_test = "4"
+sha1 = "0.11"
 sha2 = { version = "0.10", features = ["force-soft"] }
-shlex = "1"
-signal-hook = "0.3"
-similar = "2.7"
+shlex = "2"
+signal-hook = "0.4"
+similar = "3.2"
 siphasher = "1"
 smallvec = "1"
 strip-ansi-escapes = "0.2.1"
-strum = { version = "0.27", features = ["derive"] }
+strum = { version = "0.28", features = ["derive"] }
 subtle = "2"
 supports-color = "3.0"
 syntect = { version = "5.3", default-features = false, features = ["default-onig"] }
 tar = "0.4"
 tempfile = "3"
-terminput = "0.3"
+terminput = "0.5"
 termwiz = { version = "0.23", default-features = false }
 textwrap = "0.16"
 thiserror = "2"
@@ -291,22 +291,22 @@ tiny-skia = "0.12"
 tokio = { version = "1", features = ["full"] }
 tokio-retry = "0.3"
 tokio-stream = { version = "0.1", features = ["net"] }
-tokio-tungstenite = "0.28"
+tokio-tungstenite = "0.29"
 tokio-util = { version = "0.7", features = ["rt"] }
-toml = "0.9"
-toml_edit = "0.22"
+toml = "1.0"
+toml_edit = "0.23"
 tonic = { version = "0.14", features = ["tls-aws-lc", "gzip", "deflate"] }
 tonic-prost = "0.14"
 tonic-prost-build = "0.14"
 tower = "0.5"
-tower-http = "0.6"
+tower-http = "0.7"
 tracing = "0.1"
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "smallvec", "tracing-log", "std", "ansi"] }
-tree-sitter = "0.26"
+tree-sitter = "0.27"
 ts-rs = "12.0"
 tui-scrollbar = "0.2"
-two-face = { version = "0.4", default-features = false, features = ["syntect-onig"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-onig"] }
 unicode-bidi = "0.3"
 unicode-bidi-mirroring = "0.4"
 unicode-normalization = "0.1"
@@ -317,13 +317,13 @@ urlencoding = "2"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 vte = "0.15.0"
 wait-timeout = "0.2"
-walkdir = "2"
+walkdir = "3"
 webbrowser = { version = "1.0.4" }
-webpki-roots = "0.26"
+webpki-roots = "1.0"
 which = "8"
-whoami = "1.4"
+whoami = "2.1"
 wildmatch = "2"
-windows = { version = "0.61", features = ["Win32_Security", "Win32_Security_Authorization", "Win32_Foundation", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Console", "Win32_System_Pipes"] }
+windows = { version = "0.101", features = ["Win32_Security", "Win32_Security_Authorization", "Win32_Foundation", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Console", "Win32_System_Pipes"] }
 wiremock = "0.6"
 wl-clipboard-rs = "0.9"
 chutes-acp-lib = { path = "crates/codegen/chutes-acp-lib" }
