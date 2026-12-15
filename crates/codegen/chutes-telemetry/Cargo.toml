@@ -26,7 +26,7 @@ tracing-subscriber = { workspace = true, features = [
     "time",
 ] }
 chrono = { workspace = true }
-git2 = { version = "0.20", default-features = false, features = [
+git2 = { version = "0.21", default-features = false, features = [
     "vendored-libgit2",
 ] }
 reqwest = { workspace = true }
@@ -38,7 +38,7 @@ chutes-sampler = { workspace = true }
 chutes-token-estimation = { workspace = true }
 chutes-dirs = { workspace = true }
 chutes-env = { workspace = true }
-sentry = { version = "0.42.0", default-features = false, features = [
+sentry = { version = "0.49.2", default-features = false, features = [
     "panic",
     "anyhow",
     "tracing",
@@ -61,7 +61,7 @@ chutes-version = { workspace = true }
 whoami = { workspace = true }
 uuid = { workspace = true, features = ["v5", "v7"] }
 obfstr = { workspace = true, optional = true }
-mid = "4.0.0"
+mid = "5.0.1"
 tokio = { workspace = true, features = ["macros", "sync", "rt", "time"] }
 parking_lot = { workspace = true }
 chutes-auth = { workspace = true }

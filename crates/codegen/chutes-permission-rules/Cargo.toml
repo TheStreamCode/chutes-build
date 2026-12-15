@@ -9,9 +9,9 @@ description = "Chutes Build's permission rule engine, apart from the session and
 agent-client-protocol = { workspace = true }
 dunce = { workspace = true }
 fs2 = { workspace = true }
-git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 glob = "0.3"
-rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 tempfile = { workspace = true }
