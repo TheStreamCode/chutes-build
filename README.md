@@ -63,6 +63,10 @@ Full documentation lives in the repository: the [documentation hub](docs/README.
 - Privacy boundaries compiled in rather than configured out: telemetry, remote error reporting, upload, session sharing, remote workspace exposure and self-update are disabled at build time and their endpoints are deadened. See [`PRIVACY.md`](PRIVACY.md).
 - Permission prompts, a sandbox, local memory, MCP servers, skills, plugins and hooks, documented in the user guide.
 
+## Related Chutes tools
+
+The Chutes ecosystem also includes [Chutes Media MCP](https://github.com/TheStreamCode/chutes-media-mcp) for image, video, music and speech generation from other coding agents, the [Chutes AI Provider for GitHub Copilot Chat](https://github.com/TheStreamCode/chutes-model-provider-vscode) for Chutes models in VS Code, and [Chutes Usage Monitor](https://github.com/TheStreamCode/chutes-usage-vscode) for a dedicated usage and quota dashboard.
+
 ## Requirements
 
 - Windows, macOS or Linux, on x64 or arm64.
