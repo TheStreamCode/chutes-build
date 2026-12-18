@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The README now opens with the drop-v3 brand logo and hero illustration, uses
+  the 3D app icon in the install section and closes with the Drop mascot. The
+  existing TUI screenshot remains in place until a fresh capture replaces it.
+
 ## [2.0.12] - 2026-12-18
 
 ### Added
