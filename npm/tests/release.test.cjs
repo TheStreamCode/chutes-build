@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -35,6 +35,67 @@ test('release manifests use one version', () => {
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /4 Cargo packages and 6 native npm packages/);
+});
+
+test('release verification rejects a stale Cargo.lock', async (context) => {
+  const temporaryRoot = await mkdtemp(
+    path.join(os.tmpdir(), 'chutes-build-release-lock-test-')
+  );
+  context.after(() => rm(temporaryRoot, { recursive: true, force: true }));
+  const scriptsDir = path.join(temporaryRoot, 'npm', 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  await copyFile(verifyRelease, path.join(scriptsDir, 'verify-release.mjs'));
+
+  const packageNames = [
+    'chutes-build-darwin-arm64',
+    'chutes-build-darwin-x64',
+    'chutes-build-linux-arm64-gnu',
+    'chutes-build-linux-x64-gnu',
+    'chutes-build-win32-arm64',
+    'chutes-build-win32-x64'
+  ];
+  const optionalDependencies = Object.fromEntries(
+    packageNames.map((name) => [name, '1.2.3'])
+  );
+  await writeFile(
+    path.join(temporaryRoot, 'package.json'),
+    JSON.stringify({ version: '1.2.3', optionalDependencies })
+  );
+  const cargoPackages = [
+    ['crates/codegen/chutes-build/Cargo.toml', 'chutes-build'],
+    ['crates/codegen/chutes-pager/Cargo.toml', 'chutes-pager'],
+    ['crates/codegen/chutes-shell/Cargo.toml', 'chutes-shell'],
+    ['crates/codegen/chutes-version/Cargo.toml', 'chutes-version']
+  ];
+  let lock = '# generated\n';
+  for (const [manifestPath, packageName] of cargoPackages) {
+    const manifestDir = path.join(temporaryRoot, ...manifestPath.split('/').slice(0, -1));
+    await mkdir(manifestDir, { recursive: true });
+    await writeFile(
+      path.join(temporaryRoot, ...manifestPath.split('/')),
+      `[package]\nname = "${packageName}"\nversion = "1.2.3"\n`
+    );
+    lock += `\n[[package]]\nname = "${packageName}"\nversion = "${packageName === 'chutes-shell' ? '1.2.2' : '1.2.3'}"\n`;
+  }
+  await writeFile(path.join(temporaryRoot, 'Cargo.lock'), lock);
+
+  const stale = spawnSync(process.execPath, [path.join(scriptsDir, 'verify-release.mjs')], {
+    cwd: temporaryRoot,
+    encoding: 'utf8'
+  });
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /Cargo\.lock version mismatch: chutes-shell=1\.2\.2/);
+
+  await writeFile(
+    path.join(temporaryRoot, 'Cargo.lock'),
+    lock.replace('version = "1.2.2"', 'version = "1.2.3"')
+  );
+  const aligned = spawnSync(process.execPath, [path.join(scriptsDir, 'verify-release.mjs')], {
+    cwd: temporaryRoot,
+    encoding: 'utf8'
+  });
+  assert.equal(aligned.status, 0, aligned.stderr);
+  assert.match(aligned.stdout, /manifests and Cargo\.lock are aligned at 1\.2\.3/);
 });
 
 test('launcher package ships public policies without lifecycle scripts', async () => {

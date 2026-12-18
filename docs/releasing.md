@@ -33,8 +33,9 @@ by `npm run verify:release`. After updating those manifests, run:
 > **Regenerate `Cargo.lock` before committing the bump.** The workflow builds with
 > `--locked`, and a lock still naming the old version fails every one of the six
 > native jobs with `cannot update the lock file`. `npm run verify:release` checks
-> the manifests and does not touch the lock; `cargo check -p chutes-build --locked`
-> is what tells you. The 1.0.1 release failed exactly here on its first attempt.
+> the manifests and the four workspace entries in `Cargo.lock`, but it does not
+> regenerate the lock; `cargo update --workspace` does. The 1.0.1 release failed
+> exactly here on its first attempt.
 
 ```powershell
 npm run verify:release
@@ -80,24 +81,59 @@ Validate relative Markdown links and changed workflow YAML. The root README,
 public guides, embedded `/docs` guides, privacy/security documents, and current
 CLI behavior must agree before a release candidate is packaged.
 
+## Prepare a release
+
+From a clean `main` that matches `origin/main`, with Node 22, Cargo and an
+authenticated `gh`, run:
+
+```powershell
+npm run release:prepare -- patch   # or: minor, major, an explicit higher X.Y.Z
+```
+
+The command computes the next stable SemVer version and updates:
+
+- `package.json`: the root version and all six native optional-dependency pins;
+- the four release `Cargo.toml` files checked by `npm run verify:release`;
+- `Cargo.lock`, through `cargo update --workspace` (it refuses any lock change
+  beyond the four workspace package versions);
+- `CHANGELOG.md`: the existing `## [Unreleased]` body becomes
+  `## [<version>] - <UTC date>`, with a fresh empty Unreleased heading left for
+  later changes. The command refuses empty notes.
+
+It then runs the release-version and changelog-notes checks, commits
+`release: v<version>` on `release/v<version>`, pushes that branch and opens a
+pull request against `main`. Use `--dry-run` to print the next version without
+touching files, or `--no-push` to stop after the local release commit. Untracked
+files are ignored; tracked changes must be clean.
+
+After the PR is reviewed, its required checks pass and it is merged, the
+`Promote release` workflow (`.github/workflows/release-promote.yml`) detects
+the package version change on `main`. It validates the manifests and release
+notes, creates the `v<version>` tag at that merge commit if absent, and
+dispatches `Package release` with `publish=true`. It dispatches explicitly
+because a tag pushed with `GITHUB_TOKEN` does not emit a tag-push workflow
+event. Publication still goes through the `npm-release` environment, so a
+configured required approval remains the final gate before npm.
+
 ## Build and publish
 
-Push-to-publish: one tag, one run, no manual dispatch.
+The promoted path, or the manual tag path, runs `Package release` once:
 
-1. Land the version bump on `main` (manifests, `Cargo.lock`, `CHANGELOG.md`
-   section — the release notes are sliced from it, and an absent section
-   fails the run).
-2. Tag and push the tag from the release commit:
-   `git tag v<version> && git push origin v<version>`.
-3. The tag push runs `Package release` once: validate (including a
+1. For the automated path, merge the release PR prepared above. For the manual
+   path, land the version bump on `main` (manifests, `Cargo.lock`,
+   `CHANGELOG.md` section — the release notes are sliced from it, and an absent
+   section fails the run), then tag and push from the release commit:
+   `git tag v<version> && git push origin v<version>`. A manual tag push starts
+   `Package release` directly.
+2. `Package release` runs validate (including a
    tag-matches-`package.json` check), the six native builds, the assembled
    launcher smoke test, npm publish (native packages first, launcher last),
    and the GitHub release with every asset attached — the six platform
    executables, the six npm archives, and their checksum sidecars. Nothing
    to do by hand.
-4. Confirm `npm view chutes-build version`, the `v<version>` release and its
+3. Confirm `npm view chutes-build version`, the `v<version>` release and its
    assets, allowing a few minutes for registry propagation.
-5. Install the published version on at least Windows and one Unix platform,
+4. Install the published version on at least Windows and one Unix platform,
    then verify `chutes-build --version` and a non-billable startup path.
 
 `workflow_dispatch` remains for validation-only runs (`publish` disabled)
@@ -110,7 +146,7 @@ artifacts are still inside their seven-day retention:
 `gh run rerun <run-id> --failed` republishes from the existing binaries. After
 retention expires, a re-dispatch rebuilds every target.
 
-Step 5 is not a formality either. Doing it for 1.0.0 — `npm install chutes-build`
+Step 4 is not a formality either. Doing it for 1.0.0 — `npm install chutes-build`
 into a throwaway prefix, then reading every subcommand's `--help` — found five
 places where the re-base had taken upstream's branding back over the fork's, three
 of them flag *names* (`--grok-ws-origin`, `--grok-ws-url`, `--xai-api-base-url`).

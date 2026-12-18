@@ -1,0 +1,94 @@
+name: Promote release
+
+# Merging a release PR is the approval point. This workflow only reacts when
+# the root package version changes on main, then tags that exact commit and
+# dispatches Package release. Pushes and tags created with GITHUB_TOKEN do not
+# trigger other workflows, so the dispatch is explicit rather than relying on
+# a tag-push event. Actual npm publication still passes through the
+# `npm-release` environment configured on package-release.yml.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Tag and dispatch the reviewed version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out main with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Detect package version change
+        id: version
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          previous=""
+          changed=false
+          if [[ ! "${BEFORE_SHA}" =~ ^0+$ ]]; then
+            git cat-file -e "${BEFORE_SHA}:package.json"
+            git show "${BEFORE_SHA}:package.json" > "${RUNNER_TEMP}/previous-package.json"
+            previous="$(node -p 'require(process.env.RUNNER_TEMP + "/previous-package.json").version')"
+            if [[ "${previous}" != "${version}" ]]; then
+              changed=true
+            fi
+          fi
+          {
+            echo "version=${version}"
+            echo "previous=${previous}"
+            echo "changed=${changed}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "package.json version: ${previous:-<none>} -> ${version}; promote=${changed}"
+      - name: Validate the release commit
+        if: steps.version.outputs.changed == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm run verify:release
+          node npm/scripts/changelog-notes.mjs "${VERSION}" > /dev/null
+      - name: Tag and dispatch Package release
+        if: steps.version.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
+            echo "Tag ${tag} already exists; leaving it unchanged."
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -X POST \
+              -f "ref=refs/tags/${tag}" -f "sha=${GITHUB_SHA}" --silent
+            echo "Created ${tag} at ${GITHUB_SHA}."
+          fi
+          # GITHUB_TOKEN tag pushes do not emit a tag-push workflow run. A
+          # workflow_dispatch is the supported way to start Package release.
+          gh workflow run package-release.yml --repo "${GITHUB_REPOSITORY}" --ref main -F publish=true
+          echo "Dispatched Package release for ${VERSION}."

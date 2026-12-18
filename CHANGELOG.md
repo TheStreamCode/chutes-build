@@ -11,6 +11,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `--system-prompt-file` supplies the system prompt override from a file.
 - `--resume=-N` resumes the Nth most recent session in the current directory
   (`-1` is the most recent), including as the source for `--fork-session`.
+- `npm run release:prepare -- patch|minor|major|X.Y.Z` prepares a reviewed
+  release PR, updating the lockstep manifests, `Cargo.lock` and
+  `CHANGELOG.md`; merging the version bump creates the tag and promotes the
+  existing `Package release` publishing workflow.
 
 ### Changed
 
