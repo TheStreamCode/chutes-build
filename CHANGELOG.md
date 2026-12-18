@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.12] - 2026-12-18
+
 ### Added
 
 - `--system-prompt-file` supplies the system prompt override from a file.
