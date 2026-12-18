@@ -30,7 +30,7 @@ never the spec.
   migrated at 2.0.0).
 - `npm/`: cross-platform launcher and native-package assembly.
 - `docs/`: public and maintainer documentation.
-- `.github/`: repository policy, CI, release, and the frozen upstream watcher.
+- `.github/`: repository policy, CI and release.
 - `prod/` and `third_party/`: shared protocol sources and retained upstream
   material.
 
@@ -116,8 +116,8 @@ produces are public. Treat every commit as immediately world-readable:
 > mechanically and porting would reintroduce the identity the rebrand removed.
 > Do not port, merge, or advance `.github/upstream.json`. The procedure below is
 > kept as history; reopening it is a spec change recorded in
-> `docs/upstream-sync.md`. `scripts/port_assist.py` and `scripts/rebrand.py`'s
-> old re-apply mode are frozen with it.
+> `docs/upstream-sync.md`. `scripts/port_assist.py` has been removed, and
+> `scripts/rebrand.py`'s old re-apply mode is retired with it.
 
 **Never merge `upstream/main`.** The 1.0.0 re-base did, and taking upstream's side
 wholesale is what silently replaced the Chutes wordmark with Grok's, put
@@ -128,7 +128,8 @@ compiled, passed the gate, and shipped.
 Port by hand instead, one area per commit, so any piece can be reverted alone. The
 full procedure is in `docs/upstream-sync.md`; the short version (historical):
 
-- Start with `python scripts/port_assist.py --base <baseline>`. It sorts the
+- Start with `python scripts/port_assist.py --base <baseline>` (historical: the
+  script has been removed). It sorts the
   delta into what needs a judgement call and what does not: files absent here,
   files we never touched, and files whose divergence *is* the rebrand — for
   those, `rebrand(upstream@base)` reproduces our version character for

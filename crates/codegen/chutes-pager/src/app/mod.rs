@@ -89,8 +89,8 @@ pub(crate) use crate::terminal::{kitty_flags_pushed, kitty_releases_reported};
 use anyhow::Context as _;
 use chutes_shell::util::config;
 pub use cli::{
-    AgentArgs, AgentCmd, Command, HeadlessArgs, LeaderArgs, LeaderMgmtArgs, LeaderMgmtCommand,
-    LeaderTargetArgs, OutputFormat, PagerArgs, ServeArgs, WrapArgs,
+    AgentArgs, AgentCmd, Command, LeaderArgs, LeaderMgmtArgs, LeaderMgmtCommand, LeaderTargetArgs,
+    OutputFormat, PagerArgs, ServeArgs, WrapArgs,
 };
 pub use cli::{WorkspaceMgmtArgs, WorkspaceMgmtCommand, WorkspaceStartArgs};
 use crossterm::cursor::{self, SetCursorStyle};
@@ -729,12 +729,7 @@ async fn bounded_connect(
 /// Main entry point: connect to agent, init terminal, run event loop, restore.
 /// If a session ID is provided via `--resume` / `--load` / `--continue`, the pager skips the welcome screen and immediately loads that session.
 /// The load replays the session's history; sessions not found locally are restored from remote storage.
-pub async fn run(
-    mut args: PagerArgs,
-    bg_update_rx: Option<
-        tokio::sync::oneshot::Receiver<Option<chutes_update::auto_update::UpdateAvailable>>,
-    >,
-) -> anyhow::Result<bool> {
+pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
     let screen_mode_override = screen_mode_relaunch::take_screen_mode_env_override();
     let cancel = CancellationToken::new();
     let startup_start = std::time::Instant::now();
@@ -977,7 +972,7 @@ pub async fn run(
         fs_write: args.fs_write,
         installer: args.installer.clone(),
         remote_settings: remote_settings.clone(),
-        system_prompt_override: args.system_prompt_override.clone(),
+        system_prompt_override: args.effective_system_prompt_override().map(str::to_owned),
         rules: args.rules.clone(),
         reasoning_effort_override: args
             .reasoning_effort
@@ -1218,14 +1213,13 @@ pub async fn run(
         remote_settings,
         term_state,
         materialized,
-        bg_update_rx,
         writer_event_rx,
         &mut reader_thread,
     )
     .await;
     signal_handler::clear_quit_notify();
     let forced_exit_code = match &result {
-        Ok(run_result) if run_result.quit_for_update || run_result.relaunch.is_some() => None,
+        Ok(run_result) if run_result.relaunch.is_some() => None,
         Ok(_) => Some(0),
         Err(_) => Some(1),
     };
@@ -1269,9 +1263,6 @@ pub async fn run(
             {
                 let _ = writeln!(io::stderr(), "{msg}");
             }
-            if run_result.quit_for_update {
-                return Ok(true);
-            }
             if let Some(relaunch) = run_result.relaunch.as_ref() {
                 if let Err(e) = screen_mode_relaunch::exec_screen_mode_relaunch(
                     &relaunch.session_id,
@@ -1287,7 +1278,7 @@ pub async fn run(
                         );
                     }
                 }
-                return Ok(false);
+                return Ok(());
             }
             if let Some(info) = run_result.exit_info
                 && terminal_reading
@@ -1295,7 +1286,7 @@ pub async fn run(
                 let width = crossterm::terminal::size().map_or(80, |(cols, _)| cols as usize);
                 print_exit_resume_hint(&info, width, &mut io::stderr());
             }
-            Ok(false)
+            Ok(())
         }
         Err(run_error) => Err(run_error),
     }

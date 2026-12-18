@@ -65,3 +65,56 @@ the prompt and catalog estimates above, and whether cache reads were reported.
 ITL is dominated by the provider's decode speed; the client-side budget is the
 stream parser, which tests pin separately. Never report a speed claim without a
 fresh run of this script and the exact model or routing string used.
+
+## Footprint and startup baseline
+
+Snapshot 2026-12-17, against the published 2.0.11 artifacts and the Windows x64
+release executable from the GitHub release. Host: AMD Ryzen 9 7900X, 31.1 GB
+RAM, Windows 11 Pro, PowerShell 7. `--version` and `--help` were measured after
+one warm-up, using `Measure-Command` around the process; values are milliseconds.
+
+| Metric | Baseline |
+| --- | ---: |
+| Windows x64 release executable | 139,591,680 bytes |
+| Windows x64 `.tgz` package | 58,183,581 bytes |
+| Linux x64-gnu release executable | 164,019,552 bytes |
+| Linux x64-gnu `.tgz` package | 66,052,832 bytes |
+| `--version`, 10 runs, median | 16.04 ms |
+| `--help`, 5 runs, median | 15.39 ms |
+
+Interactive startup was measured in a Linux container on the same host
+(`rust:1.94-bookworm`, Debian bookworm), with a repository fixture made from
+`git archive HEAD` at commit 4600c048 and the stripped Linux binary
+(163,842,648 bytes; the published asset is 164,019,552 bytes). Five runs per
+mode, terminal 120x50, default seed: medians in milliseconds.
+
+| Probe metric | Cold | Resume (`--seed-turns 12`) |
+| --- | ---: | ---: |
+| `first_byte_ms` | 36 | 33 |
+| `first_frame_ms` | 178 | 166 |
+| `welcome_ms` | 178 | 204 |
+| `interactive_ms` | 184 | 224 |
+| `keystroke_latency_ms` | 5 | 21 |
+| `frames_to_interactive` | 2 | 4 |
+| `resume_updates_bytes` | 0 | 51,562 |
+
+`startup-tui-probe` lives in `chutes-pager-pty-harness`; do not compare these
+numbers with a different terminal size, fixture or profile. Working set at
+idle welcome and after resume is still unmeasured; add it before using memory
+as a success criterion. The same source also builds on Windows only after the
+local MSVC D8050 failure is resolved; this Linux baseline does not depend on
+that host.
+
+After removing Sentry and the `ErrorReporting` capability (2026-12-18), the
+same stripped Linux binary measured 163,424,888 bytes, 417,760 bytes less than
+the 2.0.11 baseline. That is a real saving but only about 0.25%; the binary
+target needs substantially more removal or build-level work.
+
+After removing the external OTLP layer and its export code (2026-12-18), the
+same measurement is 162,472,280 bytes: 1,370,368 bytes below baseline, about
+0.84%. The build is still far from the 10% target.
+
+After the upstream-only cleanup (relay/remote control, session sharing, bot-relay,
+automatic self-update and the trace command's cloud upload branch), the same
+stripped Linux binary measured 160,791,672 bytes: 3,050,976 bytes below
+baseline, about 1.86%. The 10% target is still not reached.

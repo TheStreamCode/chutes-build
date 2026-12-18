@@ -57,8 +57,8 @@ User-level configuration lives in `$CHUTES_BUILD_HOME/config.toml` (default `~/.
 | `auth.auth_token_ttl` | `number` | `yes` | `user` | Token TTL in seconds for providers that return a bare token (dormant). Also CHUTES_BUILD_AUTH_TOKEN_TTL; also valid as `login_config.auth_token_ttl`. |
 | `auth.disable_api_key_auth` | `boolean` | `pin` | `user` | Refuse API-key auth (dormant: parsed but never honored; API key only). Also CHUTES_BUILD_DISABLE_API_KEY_AUTH; also valid as `login_config.disable_api_key_auth`. |
 | `auth.force_login_team_uuid` | `string / string[]` | `pin` | `user` | Require login to this team UUID (dormant: parsed but never honored; API key only). Also CHUTES_BUILD_FORCE_LOGIN_TEAM_ID; also valid as `login_config.force_login_team_uuid`. |
-| `auth.ws_origin` | `string` | `yes` | `user` | Websocket origin for remote control. Remote control is off in this build; retained for compatibility. Also CHUTES_BUILD_WS_ORIGIN (`grok_ws_origin` still works as a deprecated alias). Same setting as `login_config.ws_origin`. |
-| `auth.ws_url` | `string` | `yes` | `user` | Relay websocket URL. Remote control is off in this build; retained for compatibility. Also CHUTES_BUILD_WS_URL (`grok_ws_url` still works as a deprecated alias). Same setting as `login_config.ws_url`. |
+| `auth.ws_origin` | `string` | `yes` | `user` | Accepted for compatibility; the remote-control relay was removed from this build and this key opens no connection. Also CHUTES_BUILD_WS_ORIGIN (`grok_ws_origin` still works as a deprecated alias). Same setting as `login_config.ws_origin`. |
+| `auth.ws_url` | `string` | `yes` | `user` | Accepted for compatibility; the remote-control relay WebSocket was removed from this build. It still names the local leader socket. Also CHUTES_BUILD_WS_URL (`grok_ws_url` still works as a deprecated alias). Same setting as `login_config.ws_url`. |
 | `auth.oauth2` | `table` | `yes` | `user` | OAuth2 provider (dormant: parsed but never honored; API key only); also valid as `login_config.oauth2`. |
 | `auth.oauth2.client_id` | `string` | `yes` | `user` | OAuth2 client id (dormant). Also CHUTES_BUILD_OAUTH2_CLIENT_ID; also valid as `login_config.oauth2.client_id`. |
 | `auth.oauth2.issuer` | `string` | `yes` | `user` | OAuth2 issuer URL (dormant). Also CHUTES_BUILD_OAUTH2_ISSUER; also valid as `login_config.oauth2.issuer`. |
@@ -96,14 +96,14 @@ User-level configuration lives in `$CHUTES_BUILD_HOME/config.toml` (default `~/.
 
 | Key | Type / Values | Requirements | Managed | Details |
 | --- | --- | --- | --- | --- |
-| `cli.auto_update` | `boolean` | `pin` | `user` | Accepted for compatibility; automatic update checks are compiled out, so no launch-time check runs. `CHUTES_BUILD_DISABLE_AUTOUPDATER` is inert for the same reason. |
+| `cli.auto_update` | `boolean` | `pin` | `user` | Accepted for compatibility; automatic update checks were removed from this build, so this value and `CHUTES_BUILD_DISABLE_AUTOUPDATER` have no effect. |
 | `cli.channel` | `stable / alpha` | `pin` | `user` | Release channel preference. |
 | `cli.grove` | `boolean` or `grove` / `grove-fuse` / `grove-nfs` / `nfs` / `all` / `copy` / `true` / `false` / `1` / `0` / `on` / `off` | `yes` | `user` | Convenience that turns session / `-w` Grove on when the specific knobs are unset (the upstream clone surface is not in this build). Also `CHUTES_BUILD_GROVE`. `false` / `copy` / `off` means enable-all is off (fall through). `[cli] grove_worktree` and `CHUTES_BUILD_WORKTREE_TYPE` still win for worktrees. Remote `grove_worktree = false` still kills worktrees only. |
 | `cli.grove_worktree` | `boolean` or `grove` / `grove-fuse` / `grove-nfs` / `nfs` / `copy` / `true` / `false` / `1` / `0` / `on` / `off` | `yes` | `user` | Session / `-w` Grove vs copy. Default copy. Distinct from creation-mode `cli.worktree_type`. Also `CHUTES_BUILD_WORKTREE_TYPE`. Layer order: request → env → local → enable-all (`CHUTES_BUILD_GROVE` / `[cli] grove`) → remote-true; then kill last: remote `grove_worktree = false` → copy (`remote_kill`). Missing remote settings are not a kill: local/env/request/enable-all still apply. |
 | `cli.installer` | `string` | `—` | `user` | Which installer last set up this CLI, used to pick the update path. |
 | `cli.maximum_version` | `string` | `pin` | `user` | Highest CLI version that still runs without a hard block. Also CHUTES_BUILD_MAXIMUM_VERSION. |
 | `cli.minimum_version` | `string` | `pin` | `user` | Lowest CLI version that still runs without a hard block. Also CHUTES_BUILD_MINIMUM_VERSION. |
-| `cli.npm_registry` | `string` | `yes` | `user` | npm registry used by the legacy npm update path (automatic updates are compiled out; only an explicit `update` run uses it). |
+| `cli.npm_registry` | `string` | `yes` | `user` | npm registry used by the legacy npm update path (only an explicit `update` run uses it). |
 | `cli.nfs_worktree` | same as `cli.grove_worktree` | `yes` | `user` | Read alias of `cli.grove_worktree`. |
 | `cli.required_maximum_version` | `string` | `pin` | `user` | Hard maximum CLI version. Also CHUTES_BUILD_REQUIRED_MAXIMUM_VERSION. |
 | `cli.required_minimum_version` | `string` | `pin` | `user` | Hard minimum CLI version. Also CHUTES_BUILD_REQUIRED_MINIMUM_VERSION. |
@@ -272,8 +272,8 @@ this build authenticates by Chutes API key only.
 | `login_config.auth_token_ttl` | `number` | `yes` | `user` | Token TTL in seconds for providers that return a bare token (dormant). Also CHUTES_BUILD_AUTH_TOKEN_TTL. |
 | `login_config.disable_api_key_auth` | `boolean` | `pin` | `user` | Refuse API-key auth (dormant: parsed but never honored; API key only). Also CHUTES_BUILD_DISABLE_API_KEY_AUTH. |
 | `login_config.force_login_team_uuid` | `string / string[]` | `pin` | `user` | Require login to this team UUID (dormant: parsed but never honored; API key only). Also CHUTES_BUILD_FORCE_LOGIN_TEAM_ID. |
-| `login_config.ws_origin` | `string` | `yes` | `user` | Websocket origin for remote control. Remote control is off in this build; retained for compatibility. Also CHUTES_BUILD_WS_ORIGIN (`grok_ws_origin` still works as a deprecated alias). |
-| `login_config.ws_url` | `string` | `yes` | `user` | Relay websocket URL. Remote control is off in this build; retained for compatibility. Also CHUTES_BUILD_WS_URL (`grok_ws_url` still works as a deprecated alias). |
+| `login_config.ws_origin` | `string` | `yes` | `user` | Accepted for compatibility; the remote-control relay was removed from this build and this key opens no connection. Also CHUTES_BUILD_WS_ORIGIN (`grok_ws_origin` still works as a deprecated alias). |
+| `login_config.ws_url` | `string` | `yes` | `user` | Accepted for compatibility; the remote-control relay WebSocket was removed from this build. It still names the local leader socket. Also CHUTES_BUILD_WS_URL (`grok_ws_url` still works as a deprecated alias). |
 | `login_config.oauth2` | `table` | `yes` | `user` | OAuth2 provider (dormant: parsed but never honored; API key only). |
 | `login_config.oauth2.client_id` | `string` | `yes` | `user` | OAuth2 client id (dormant). Also CHUTES_BUILD_OAUTH2_CLIENT_ID. |
 | `login_config.oauth2.issuer` | `string` | `yes` | `user` | OAuth2 issuer URL (dormant). Also CHUTES_BUILD_OAUTH2_ISSUER. |
@@ -500,7 +500,7 @@ this build authenticates by Chutes API key only.
 
 | Key | Type / Values | Requirements | Managed | Details |
 | --- | --- | --- | --- | --- |
-| `relay.enabled` | `boolean` | `yes` | `user` | Enable session relay sync. |
+| `relay.enabled` | `boolean` | `yes` | `user` | No effect. Session relay sync and session sharing were removed from this build, so this key is ignored. |
 
 ### `sandbox`
 

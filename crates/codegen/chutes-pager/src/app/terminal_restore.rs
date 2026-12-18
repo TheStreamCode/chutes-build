@@ -178,7 +178,7 @@ fn restore_terminal_with(
     // A SIGPIPE arriving on a late stderr write must not paint escape sequences into the user's prompt
     signal_handler::mark_restored();
     chutes_crash_handler::disable_terminal_escape_restore();
-    // Restore fd 2 to the real terminal so any post-TUI output (tracing flushes, Sentry flush, etc.) is visible
+    // Restore fd 2 to the real terminal so any post-TUI output (tracing flushes etc.) is visible
     chutes_tty_utils::restore_native_stderr();
     report.record();
     drain_result

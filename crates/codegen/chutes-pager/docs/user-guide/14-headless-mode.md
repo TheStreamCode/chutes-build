@@ -41,7 +41,7 @@ Chutes Build processes the prompt, runs any necessary tools, and prints the resu
 | `--prompt-json <JSON>`  | Prompt as JSON content blocks                         |
 | `--prompt-file <PATH>`  | Prompt from a file                                    |
 | `--verbatim`            | Send prompt exactly as given                          |
-| `--no-auto-update`      | Compatibility flag; automatic update checks are compiled out |
+| `--no-auto-update`      | Compatibility flag; automatic update checks were removed |
 | `--sandbox <PROFILE>`   | Sandbox profile for filesystem/network access         |
 
 > **Note:** `--tools`, `--disallowed-tools`, `--max-turns`, and `--agents` are headless-only flags. If used in the interactive TUI, a warning is printed and the flag is ignored. `--reasoning-effort`/`--effort`, `--permission-mode`, `--allow`, and `--deny` work in both modes. For more flags (agents and worktrees), see [Additional Headless Flags](#additional-headless-flags).
@@ -322,7 +322,7 @@ Fidelity caveats apply to a few fields.
 
 `modelUsage` carries the per-model token and cost fields Chutes Build tracks, plus `webSearchRequests` attributed to the active model. The reducer tracks a single global web-search count rather than per-model, so the whole count lands on the current or last model and other rows stay `0`. A per-model `modelUsage.*.costUSD` is `0` when that model's cost is unknown or withheld. This is the same fail-closed-to-zero behavior as the top-level `total_cost_usd`. The `json` format omits cost floats entirely when partial, but this stream keeps the field present and `0`. `contextWindow` is the current model's real total context window (the same value Chutes Build uses for auto-compaction), and it appears only on the current model's row. Other rows omit it, and so does the current row when the window is unknown. `maxOutputTokens` has no Chutes Build catalog, so that key is omitted entirely. `modelUsage` is `{}` when no per-model breakdown is available.
 
-Like `streaming-json`, this stream is read only. Tool approvals and other bidirectional flows use the ACP interface (`chutes-build agent`).
+Like `streaming-json`, this stream is read only. Tool approvals and other bidirectional flows use the ACP interface (`chutes-build agent stdio`).
 
 ---
 
@@ -349,7 +349,7 @@ chutes-build -p "hello" --session-id "$(uuidgen | tr '[:upper:]' '[:lower:]')" -
 
 ### Resume (`-r`)
 
-The `-r/--resume` flag resumes a specific session by ID, or by title for the current directory when the value is not an ID, ignoring letter case (a sole manually renamed match wins among duplicates; remaining duplicates error with their IDs; UUID-shaped values always take the ID path, so scripts should prefer IDs). It errors if the session does not exist:
+The `-r/--resume` flag resumes a specific session by ID, or by title for the current directory when the value is not an ID, ignoring letter case (a sole manually renamed match wins among duplicates; remaining duplicates error with their IDs; UUID-shaped values always take the ID path, so scripts should prefer IDs). `--resume=-N` picks the Nth most recent session in the current directory (`-1` is the most recent), including as the source for `--fork-session`. It errors if the session does not exist:
 
 ```bash
 # Get the session ID from a previous JSON response
@@ -627,31 +627,23 @@ For containers or CI, mount `~/.chutes-build` read-only:
 
 ```bash
 export CHUTES_API_KEY="cpk_..."
-export CHUTES_BUILD_DISABLE_AUTOUPDATER=1
-chutes-build -p "..." --no-auto-update
+chutes-build -p "..."
 ```
 
 ---
 
 ## Update Check Suppression
 
-Automatic update checks are compiled out in this build, so the controls below
-are compatibility surface: they are accepted and documented, but no launch-time
-check runs. The explicit `chutes-build update` command is the only path that
-contacts the release channel.
+Automatic update checks were removed from this build, so the controls below
+are compatibility surface: they are accepted, but no launch-time check runs and
+they have no effect. The explicit `chutes-build update` command is the only
+path that contacts the release channel.
 
 | Method                          | Scope     |
 | ------------------------------- | --------- |
 | `--no-auto-update`              | Session   |
 | `CHUTES_BUILD_DISABLE_AUTOUPDATER=1`    | Process   |
-| Non-TTY stderr (auto-detected)  | Automatic |
 | `[cli] auto_update = false`     | Persistent|
-
-`CHUTES_BUILD_DISABLE_AUTOUPDATER` set to a falsy value (`0`, `false`, `off`, `no`, or empty, any
-case) counts as not set. The agent SDKs
-inject `CHUTES_BUILD_DISABLE_AUTOUPDATER=1` for the non-leader agents they spawn (a falsy value in
-the SDK's isolation env keeps updates on), and the stdio agent skips its background update
-unless it runs from the managed install (`$CHUTES_BUILD_HOME/bin/chutes-build`).
 
 Update messages go to **stderr**. Stdout stays clean for `--output-format json`. See also [Environment Variables for Headless](#environment-variables-for-headless).
 
@@ -666,6 +658,7 @@ These flags supplement the [Command-Line Options](#command-line-options) table a
 | `--agent <NAME>`              | Agent name or definition file path                |
 | `--agents <JSON>`             | Inline subagent definitions as JSON               |
 | `--system-prompt-override`    | Override the agent's system prompt                |
+| `--system-prompt-file <PATH>` | Read the system prompt override from a UTF-8 file |
 | `--no-plan`                   | Disable plan mode                                 |
 | `--no-subagents`              | Disable subagent spawning                         |
 | `CHUTES_BUILD_MEMORY=0`                | Disable cross-session memory for the process      |

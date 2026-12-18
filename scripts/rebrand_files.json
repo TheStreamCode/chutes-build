@@ -14,9 +14,7 @@
     "docs/releasing.md": "release history: records past branding faults",
     "crates/codegen/chutes-shell/CHANGELOG.md": "history: bundled upstream release notes for this crate",
     ".github/upstream.json": "upstream watcher coordinates (frozen, manual dispatch only)",
-    ".github/workflows/upstream-watch.yml": "upstream watcher workflow (frozen, manual dispatch only)",
     "SOURCE_REV": "generated provenance: records the retained upstream revision",
-    "scripts/port_assist.py": "frozen upstream-port tooling; names the upstream tree it compared",
     "scripts/seam_sweep.py": "frozen seam checker; docstring names the upstream values it compared",
     "scripts/rebrand.py": "this guard: contains the forbidden-token pattern and policy prose",
     "scripts/rebrand_files.json": "this allowlist: names the spellings it allows"
@@ -24,8 +22,7 @@
   "prefixes": {
     ".agents/": "local maintainer memory, not shipped",
     "crates/codegen/chutes-update/": "legacy install artefacts: prunes grok-* downloads and parses legacy version-name layouts written by <=1.7.2 installs (spec §1.5)",
-    "crates/codegen/chutes-shell/changelogs/": "history: bundled upstream release notes",
-    "crates/common/chutes-tool-protocol/generated/": "generated bot-relay clients (Kotlin/Swift) for an external protocol contract; do not hand-edit, regenerate with the protocol codegen (known follow-up)"
+    "crates/codegen/chutes-shell/changelogs/": "history: bundled upstream release notes"
   },
   "lines": [
     {
@@ -356,12 +353,6 @@
       {
         "pattern": "grok_snap_|GROK_SNAP_",
         "reason": "local data: pre-rebrand shell snapshot headers read from <=1.7.2 sessions; emission is chutes_snap_* (spec §1.5)"
-      }
-    ],
-    "crates/codegen/chutes-tool-protocol/src/bot_relay.rs": [
-      {
-        "pattern": "grok",
-        "reason": "inbound: bot-relay wire values from the external protocol contract; matched, never emitted"
       }
     ],
     "crates/codegen/chutes-agent/src/prompt/workspace_user.rs": [

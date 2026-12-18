@@ -1,16 +1,11 @@
 //! End-to-end tests for the lock-free concurrent-updater convergence model.
+//! The explicit `chutes-build update` command is the only production downloader.
 //! Updaters key staleness off the on-disk install, so a binary another process already installed is never downloaded again.
 //! The accepted same-instant race stays harmless because every download attempt writes its own temp file.
 //!
-//! Production has three independent downloader paths that can race around a release:
-//!
-//! 1. TUI startup: `check_update_background` spawns a detached `chutes-build update` (the Ctrl+U path adopts this child instead of spawning a second).
-//! 2. Explicit `chutes-build update` (including the Ctrl+U fallback when there is no live child).
-//! 3. Leader mode: the hourly checker runs `ensure_latest_on_disk` in-process.
-//!
 //! Two layers are exercised here:
 //!
-//! - **Convergence** (`ensure_latest_on_disk`, `run_update`): a sequential updater finds the target already on disk and skips the download.
+//! - **Convergence** (`run_update`): a sequential updater finds the target already on disk and skips the download.
 //!   The artifact server and fake `gh` count downloads so the skip is asserted, not assumed.
 //! - **Race integrity** (`install_internal_from_base` run concurrently): the same-instant race is accepted as rare.
 //!   These tests pin the property that makes it acceptable: concurrent installs (same or *different* versions) never corrupt the active binary.
@@ -26,9 +21,7 @@ use std::path::Path;
 
 use serial_test::serial;
 
-use chutes_update::auto_update::{
-    CliUpdateTrigger, ensure_latest_on_disk, install_internal_from_base, run_update,
-};
+use chutes_update::auto_update::{CliUpdateTrigger, install_internal_from_base, run_update};
 use chutes_update::version::installed_on_disk_version;
 use common::artifact_server::ArtifactServer;
 use common::{
@@ -134,41 +127,7 @@ fn setup_gh_release(running_version: &str) -> FakeBinGuard {
     FakeBinGuard::install("gh", fake_gh_serving_releases)
 }
 
-// Convergence: ensure_latest_on_disk downloads once, then every subsequent pass (the leader's hourly re-entry) converges
-// without re-downloading. This is the e2e companion to the decision-level tests in test_downgrade_matrix.rs; it asserts
-// on actual download invocations ─────────────────────────────────────────────────────────────────────────────
-
-#[tokio::test]
-#[serial]
-async fn ensure_latest_downloads_once_then_converges_without_redownload() {
-    if !can_exec_shell_scripts() {
-        eprintln!("skipping: shell scripts cannot execute in this sandbox");
-        return;
-    }
-    let g = setup_gh_release("0.2.5");
-    g.set_stable_only_stdout("v0.2.7\n");
-    let cfg = make_update_config("stable");
-
-    // Pass 1: disk is empty, so it downloads and installs
-    let first = ensure_latest_on_disk(&cfg).await.unwrap();
-    assert_eq!(first.installed.as_deref(), Some("0.2.7"));
-    assert!(first.relaunch_needed, "running 0.2.5 < disk 0.2.7");
-    assert_eq!(gh_download_count(&g), 1, "first pass downloads");
-    assert_eq!(installed_on_disk_version().as_deref(), Some("0.2.7"));
-
-    // Pass 2, the hourly re-entry that used to re-download: disk is already current, so no download
-    // The stale running process still gets the relaunch signal
-    let second = ensure_latest_on_disk(&cfg).await.unwrap();
-    assert_eq!(second.installed, None, "second pass must not re-download");
-    assert!(second.relaunch_needed, "still running 0.2.5 < disk 0.2.7");
-    assert_eq!(
-        gh_download_count(&g),
-        1,
-        "hourly re-entry must not download again"
-    );
-}
-
-// Convergence: explicit `chutes-build update` (the Ctrl+U fallback path) finds the binary another process already installed and
+// Convergence: explicit `chutes-build update` finds the binary another process already installed and
 // skips the download. It still returns the target version so stale leaders get signalled
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -181,7 +140,7 @@ async fn run_update_skips_download_when_disk_already_current() {
     }
     let g = setup_gh_release("0.2.5");
     g.set_stable_only_stdout("v0.2.7\n");
-    // Another process (TUI background download) already installed 0.2.7.
+    // Another process already installed 0.2.7.
     fake_managed_install("0.2.7");
     let mut cfg = make_update_config("stable");
 
@@ -271,36 +230,6 @@ async fn npm_update_not_suppressed_by_leftover_newer_internal_symlink() {
 
 #[tokio::test]
 #[serial]
-async fn ensure_latest_npm_ignores_leftover_internal_symlink() {
-    if !can_exec_shell_scripts() {
-        eprintln!("skipping: shell scripts cannot execute in this sandbox");
-        return;
-    }
-    let g = setup_npm("0.2.5");
-    g.set_stdout("\"0.2.7\"\n");
-    fake_managed_install("0.2.9");
-    let cfg = make_update_config("stable");
-
-    let outcome = ensure_latest_on_disk(&cfg).await.unwrap();
-
-    assert_eq!(
-        outcome.installed.as_deref(),
-        Some("0.2.7"),
-        "npm leader pass must install despite the lying leftover symlink"
-    );
-    assert!(
-        outcome.relaunch_needed,
-        "running 0.2.5 < freshly installed 0.2.7"
-    );
-    assert!(
-        g.args_log().iter().any(|l| l.contains("i -g")),
-        "npm install must actually run: {:?}",
-        g.args_log()
-    );
-}
-
-#[tokio::test]
-#[serial]
 async fn disk_probe_preserves_prerelease_versions() {
     let _ = test_home();
     reset_home();
@@ -335,42 +264,6 @@ async fn disk_probe_rejects_dangling_symlink() {
         installed_on_disk_version(),
         None,
         "a dangling symlink must not report an installed version"
-    );
-}
-
-#[tokio::test]
-#[serial]
-async fn ensure_latest_repairs_dangling_symlink_by_downloading() {
-    if !can_exec_shell_scripts() {
-        eprintln!("skipping: shell scripts cannot execute in this sandbox");
-        return;
-    }
-    // Dangling symlink and stale running process: the probe returns None, so the decision falls back to the running version
-    // The download then runs, repairing the install instead of wedging on "already up to date"
-    let g = setup_gh_release("0.2.5");
-    g.set_stable_only_stdout("v0.2.7\n");
-    let home = test_home();
-    let platform = host_platform();
-    fake_managed_install("0.2.7");
-    std::fs::remove_file(
-        home.join("downloads")
-            .join(format!("chutes-build-0.2.7-{platform}")),
-    )
-    .unwrap();
-    let cfg = make_update_config("stable");
-
-    let outcome = ensure_latest_on_disk(&cfg).await.unwrap();
-
-    assert_eq!(
-        outcome.installed.as_deref(),
-        Some("0.2.7"),
-        "dangling symlink must be repaired by an actual download"
-    );
-    assert_eq!(gh_download_count(&g), 1);
-    assert_eq!(
-        installed_on_disk_version().as_deref(),
-        Some("0.2.7"),
-        "probe healthy again after the repair install"
     );
 }
 

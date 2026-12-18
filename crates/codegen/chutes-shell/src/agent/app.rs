@@ -14,7 +14,6 @@ use chutes_acp_lib::{
 use chutes_login::AuthMode;
 use chutes_login::{AuthManager, ChutesAuth, LoginConfig, run_auth_flow};
 use parking_lot::Mutex;
-use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -25,95 +24,10 @@ use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt 
 use tracing::{debug, info, warn};
 const MAX_BUFFER_SIZE: usize = 8 * 1024 * 1024;
 use indexmap::IndexMap;
-/// Configuration for periodic auto-update checking in leader mode. A long-running leader periodically calls `check_fn` to check for updates.
-/// `check_fn` both detects whether a newer version is available **and** downloads/installs it.
-/// It returns `true` only when the new binary is on disk and the leader should shut down so the next `connect_or_spawn` picks it up. If the download fails, `check_fn` should return `false` so the leader stays alive and retries on the next interval.
-pub struct LeaderAutoUpdateConfig {
-    /// Interval between update checks (default: 1 hour).
-    pub check_interval: Duration,
-    /// Async function that checks for, downloads, and installs an update.
-    /// Returns `true` if the update was installed successfully and the leader should shut down.
-    /// Returns `false` to stay alive (no update, or download failed).
-    pub check_fn:
-        Box<dyn Fn() -> Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + Sync>,
-}
-/// Timeout for a single check_fn call. The check_fn may include both a version check and a binary download, so this must cover large downloads on slow connections.
-/// Kept in sync with the artifact download timeout (20 minutes) so the leader does not abandon a transfer still within the HTTP client's budget.
-/// If the call takes longer than this, we abandon the attempt and retry on the next interval. The select! with the cancellation token keeps the loop responsive to shutdown signals even while waiting.
-const AUTO_UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20 * 60);
-/// How long the auto-update shutdown waits for session actors to flush before the leader exits.
-/// Aliases the shared [`crate::agent::activity::SESSION_FLUSH_GRACE`].
-/// This path and the in-process agent's `/exit` / headless-quit flush therefore cannot drift apart.
-const AUTO_UPDATE_FLUSH_GRACE: Duration = crate::agent::activity::SESSION_FLUSH_GRACE;
-const PERSISTENT_EXIT_DRAIN: Duration = Duration::from_secs(1);
-/// Consecutive busy deferrals after which an installed update proceeds anyway (with the graceful flush).
-/// Bounds how long a permanently-"busy" signal (an orphaned parked interaction, a wedged turn) can pin the leader to an old binary. The cap is ~24h at the default 1h check interval.
-/// Mirrors the bounded grace of the `RelaunchForUpdate` drain.
-const MAX_AUTO_UPDATE_BUSY_DEFERRALS: u32 = 24;
 /// Bounded wait for the leader flock when it is held but no socket is bound yet.
 /// Causes: a spawner mid-handoff, an old-flow client holding the flock across its ~10s spawn window, or a same-version sibling briefly holding it.
 /// Exceeds that old-flow window so a legitimately-spawning peer wins the race.
 const LEADER_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(15);
-/// Run the auto-update checker loop. The second signal covers relay-driven (WebSocket) leaders, whose traffic bypasses the IPC server and never sets `agent_busy`.
-/// [`MAX_AUTO_UPDATE_BUSY_DEFERRALS`] bounds the deferrals; past it the update proceeds anyway (still flushing first).
-/// So a permanently-busy signal (orphaned parked interaction, wedged turn) cannot pin the leader to an old binary forever. A stalled download therefore cannot block the loop from responding to shutdown signals. Extracted as a standalone function so it can be unit-tested independently from the full leader infrastructure.
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) async fn run_auto_update_checker(
-    config: LeaderAutoUpdateConfig,
-    agent_busy: Arc<AtomicBool>,
-    activity: crate::agent::activity::AgentActivity,
-    cancel: tokio_util::sync::CancellationToken,
-    shutdown_tx: tokio::sync::watch::Sender<crate::leader::ShutdownReason>,
-) {
-    let mut interval = tokio::time::interval(config.check_interval);
-    interval.tick().await;
-    let mut busy_deferrals: u32 = 0;
-    loop {
-        tokio::select! {
-            _ = interval.tick() => {}
-            _ = cancel.cancelled() => break,
-        }
-        info!("Leader auto-update: running update check");
-        let update_installed = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => break,
-            result = tokio::time::timeout(AUTO_UPDATE_CHECK_TIMEOUT, (config.check_fn)()) => {
-                match result {
-                    Ok(installed) => installed,
-                    Err(_elapsed) => {
-                        warn!("Leader auto-update: check/download timed out, will retry next interval");
-                        continue;
-                    }
-                }
-            }
-        };
-        if update_installed {
-            let busy = agent_busy.load(Ordering::Relaxed) || activity.is_busy();
-            if busy && busy_deferrals < MAX_AUTO_UPDATE_BUSY_DEFERRALS {
-                busy_deferrals += 1;
-                info!(
-                    busy_deferrals,
-                    "Leader auto-update: update installed but agent is busy, deferring shutdown"
-                );
-                continue;
-            }
-            if busy {
-                warn!(
-                    busy_deferrals,
-                    "Leader auto-update: deferral limit reached while busy; shutting down anyway"
-                );
-            } else {
-                info!("Leader auto-update: update installed and agent is idle, shutting down");
-            }
-            activity.flush_all_sessions(AUTO_UPDATE_FLUSH_GRACE).await;
-            let _ = shutdown_tx.send(crate::leader::ShutdownReason::AutoUpdate);
-            cancel.cancel();
-            break;
-        } else {
-            info!("Leader auto-update: no update installed");
-        }
-    }
-}
 /// Holds the agent past `drop(local_set)`; see `LocalRef`. Declared before the `LocalSet` so an unwind keeps that order.
 type AgentKeepalive = Rc<std::cell::RefCell<Option<Rc<MvpAgent>>>>;
 /// Spawn the agent inside a LocalSet and return a handle to the I/O future.
@@ -304,400 +218,19 @@ pub async fn run_stdio_agent(
         .await;
     agent_cancel.cancel();
     crate::terminal::pty_session::close_all().await;
-    crate::upload::drain_pending_uploads(PERSISTENT_EXIT_DRAIN).await;
     chutes_telemetry::session_ctx::drain_at_process_exit().await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     result
 }
-#[tracing::instrument(level = "debug", skip_all)]
-pub async fn run_headless(
-    agent_config: &AgentConfig,
-    reauthenticate: bool,
-    memory_config: Option<crate::config::MemoryConfig>,
-) -> anyhow::Result<()> {
-    if let Some(refusal) =
-        chutes_config::Distribution::current().refusal(chutes_config::Capability::RemoteControl)
-    {
-        anyhow::bail!("{refusal}");
-    }
-    register_fs_watch_runtime();
-    chutes_telemetry::unified_log::set_version(chutes_version::VERSION);
-    crate::http::set_process_client_mode_headless();
-    use crate::agent::relay::spawn_relay_connection_with_callback;
-    use tokio_util::sync::CancellationToken;
-    const HEADLESS_NO_SESSION: &str = "Headless mode requires a Chutes API key. \
-        Set CHUTES_API_KEY, or use `chutes-build agent stdio` for API-key access.";
-    chutes_file_utils::queue::cleanup_orphaned_uploads(
-        &chutes_home::chutes_home(),
-        chutes_file_utils::queue::DEFAULT_MAX_AGE,
-    );
-    let mut agent_config = agent_config.clone();
-    agent_config.mode = crate::agent::config::AgentMode::Headless;
-    let ctx = &agent_config.login_config;
-    let (mut auth, did_browser_flow) = if reauthenticate {
-        let auth_manager = Arc::new(AuthManager::new_with_proxy_base_url(
-            &chutes_home::chutes_home(),
-            ctx.clone(),
-            crate::agent::config::EndpointsConfig::from_effective_config().proxy_url(),
-        ));
-        run_auth_flow(
-            &auth_manager,
-            ctx,
-            agent_config.login_device_flow,
-            true,
-            None,
-            None,
-            None,
-            chutes_login::LoginTransportOverride::None,
-        )
-        .await?
-    } else {
-        let auth_manager = Arc::new(AuthManager::new_with_proxy_base_url(
-            &chutes_home::chutes_home(),
-            ctx.clone(),
-            crate::agent::config::EndpointsConfig::from_effective_config().proxy_url(),
-        ));
-        if crate::agent::auth_method::has_chutes_api_key_env()
-            && ctx.auth_provider_command.is_none()
-            && chutes_login::try_ensure_fresh_auth(ctx, auth_manager.proxy_base_url().to_string())
-                .await
-                .is_none()
-        {
-            anyhow::bail!("{HEADLESS_NO_SESSION}");
-        }
-        run_auth_flow(
-            &auth_manager,
-            ctx,
-            agent_config.login_device_flow,
-            false,
-            None,
-            None,
-            None,
-            chutes_login::LoginTransportOverride::None,
-        )
-        .await?
-    };
-    if auth.user_id.is_empty() || auth.email.is_none() {
-        auth = Arc::new(agent_config.create_auth_manager())
-            .update(auth.clone())
-            .await?;
-    }
-    let auth_for_prefetch = auth.clone();
-    let endpoints_for_prefetch = agent_config.endpoints.clone();
-    let fetch_auth_for_prefetch = ModelFetchAuth::resolve(&endpoints_for_prefetch, true);
-    let prefetched_models = tokio::task::spawn_blocking(move || {
-        prefetch_models_blocking(
-            &endpoints_for_prefetch,
-            Some(&auth_for_prefetch),
-            fetch_auth_for_prefetch,
-        )
-    })
-    .await
-    .ok()
-    .flatten();
-    tracing::info!("Prefetched models: {:?}", prefetched_models);
-    // Auto prefers the account's saved Chutes routing pool when one exists.
-    chutes_build_core::routing_pools::prefetch_aliases_from_env().await;
-    let (ws_to_agent_tx, mut ws_to_agent_rx) = mpsc::unbounded_channel::<String>();
-    let (acp_incoming_rx, acp_incoming_tx) = simplex(MAX_BUFFER_SIZE);
-    let (acp_outgoing_rx, acp_outgoing_tx) = simplex(MAX_BUFFER_SIZE);
-    let incoming = acp_incoming_rx.compat();
-    let outgoing = acp_outgoing_tx.compat_write();
-    let acp_incoming_tx = Arc::new(TokioMutex::new(acp_incoming_tx));
-    let shared_auth_manager = Arc::new(agent_config.create_auth_manager());
-    let Some(relay_config) =
-        relay_config_for_session(Some(&auth), &agent_config, &shared_auth_manager)
-    else {
-        anyhow::bail!("{HEADLESS_NO_SESSION}");
-    };
-    let chutes_code_url = format!("{}/build", ctx.ws_origin);
-    let on_first_connect: Box<dyn FnOnce() + Send + 'static> = Box::new(move || {
-        if !did_browser_flow {
-            eprintln!();
-            eprintln!(
-                "Open Chutes Build: {} (press Enter to open in browser)",
-                chutes_code_url
-            );
-            eprintln!();
-            let url_for_open = chutes_code_url.clone();
-            std::thread::spawn(move || {
-                let mut input = String::new();
-                let _ = std::io::stdin().read_line(&mut input);
-                let _ = webbrowser::open(&url_for_open);
-            });
-        }
-    });
-    let cancel = CancellationToken::new();
-    let (agent_to_ws_tx, _relay_handle) = spawn_relay_connection_with_callback(
-        relay_config,
-        ws_to_agent_tx.clone(),
-        Some(cancel.clone()),
-        Some(on_first_connect),
-    );
-    let agent_keepalive = AgentKeepalive::default();
-    let local_set = tokio::task::LocalSet::new();
-    let mut agent_config_clone = agent_config.clone();
-    let memory_config_for_first = memory_config;
-    let agent_cancel = cancel.clone();
-    let keepalive_for_spawn = Rc::clone(&agent_keepalive);
-    local_set
-        .run_until(async move {
-            let _agent_handle = tokio::task::spawn_local(async move {
-                let (gw_tx, gw_rx) = tokio::sync::mpsc::unbounded_channel();
-                let gateway = GatewaySender::new(gw_tx);
-                let auth_manager = shared_auth_manager;
-                auth_manager.start_proactive_refresh(agent_cancel.clone());
-                chutes_cloud_config::managed_config::ensure_managed_policy_present(
-                        &auth_manager,
-                    )
-                    .await;
-                let boot = match crate::agent::init::resolve_boot_startup_settings(
-                        &mut agent_config_clone,
-                        &agent_cancel,
-                        prefetched_models.is_none(),
-                        auth_manager.current(),
-                    )
-                    .await
-                {
-                    Ok(boot) => boot,
-                    Err(crate::agent::init::BootstrapError::Cancelled) => return,
-                    Err(err) => exit_on_config_error(err),
-                };
-                let mut agent = MvpAgent::new(
-                        gateway,
-                        &agent_config_clone,
-                        auth_manager,
-                        prefetched_models,
-                        Some(boot),
-                    )
-                    .unwrap_or_else(exit_on_config_error);
-                agent.models_manager.spawn_background_refresh();
-                if let Some(mc) = memory_config_for_first {
-                    agent.set_memory_config(mc);
-                }
-                let agent = Rc::new(agent);
-                *keepalive_for_spawn.borrow_mut() = Some(Rc::clone(&agent));
-                let incoming = LineBufferedRead::spawn_local(incoming);
-                let (conn, handle_io) = acp::AgentSideConnection::new(
-                    agent,
-                    outgoing,
-                    incoming,
-                    |fut| {
-                        tokio::task::spawn_local(fut);
-                    },
-                );
-                tokio::task::spawn_local(
-                    GatewayReceiver::new(gw_rx, conn)
-                        .with_on_meta(chutes_otel::span_from_meta_traceparent)
-                        .run(),
-                );
-                if let Err(e) = handle_io.await {
-                    warn!(error = ?e, "Agent I/O handler error");
-                }
-                info!("Agent task completed");
-            });
-            let ws_tx = acp_incoming_tx.clone();
-            tokio::task::spawn_local(async move {
-                while let Some(msg) = ws_to_agent_rx.recv().await {
-                    let mut tx = ws_tx.lock().await;
-                    if tx.write_all(msg.as_bytes()).await.is_err() {
-                        warn!("Failed to write to agent incoming stream");
-                        break;
-                    }
-                    if tx.write_all(b"\n").await.is_err() {
-                        break;
-                    }
-                }
-                info!("WS to agent bridge task completed");
-            });
-            let _skills_watcher = spawn_skills_file_watcher(
-                &acp_incoming_tx,
-                &agent_config.skills.paths,
-            );
-            tokio::task::spawn_local(async move {
-                let mut reader = BufReader::new(acp_outgoing_rx);
-                let mut line = String::new();
-                loop {
-                    line.clear();
-                    match reader.read_line(&mut line).await {
-                        Ok(0) => {
-                            info!("Agent outgoing stream EOF");
-                            break;
-                        }
-                        Ok(_) => {
-                            let msg = line.trim_end_matches(['\r', '\n']).to_string();
-                            if !msg.is_empty()
-                                && agent_to_ws_tx.send(msg.clone()).is_err()
-                            {
-                                debug!("No active websocket, dropping outbound message (persisted to disk)");
-                            }
-                        }
-                        Err(e) => {
-                            warn!(error = ?e, "Error reading from agent outgoing stream");
-                            break;
-                        }
-                    }
-                }
-                info!("Agent to WS bridge task completed");
-            });
-            cancel.cancelled().await;
-            anyhow::Ok(())
-        })
-        .await?;
-    crate::upload::drain_pending_uploads(PERSISTENT_EXIT_DRAIN).await;
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    Ok(())
-}
-/// Whether the relay's shared [`AuthManager`] should be (re)seeded with the startup-resolved `session`. Staleness is compared by `create_time`, which is always present and bumped on every mint/refresh/login.
+/// Whether the leader's shared [`AuthManager`] should be (re)seeded with the startup-resolved `session`. Staleness is compared by `create_time`, which is always present and bumped on every mint/refresh/login.
 /// The narrow "seed only when empty" predicate was insufficient. On a read-only disk, login's `update()` falls back to in-memory-only.
-/// The freshly constructed manager can then load an *older* scope entry from disk that login could not overwrite. Seeding only when empty would pin the manager (and relay 401 recovery) to that stale snapshot. Never clobbers an equal-or-fresher token: the same key (already in sync) or a token whose `create_time` is newer.
+/// The freshly constructed manager can then load an *older* scope entry from disk that login could not overwrite. Seeding only when empty would pin the manager (and its 401 recovery) to that stale snapshot. Never clobbers an equal-or-fresher token: the same key (already in sync) or a token whose `create_time` is newer.
 fn should_seed_shared_session(existing: Option<&ChutesAuth>, session: &ChutesAuth) -> bool {
     match existing {
         None => true,
         Some(existing) => {
             existing.key != session.key && session.create_time >= existing.create_time
         }
-    }
-}
-/// `RelayConfig` for the relay, or `None` for BYOK / no-session. The session gate is `RelayConfig::for_session` (single source of truth). The relay must SHARE the agent's `AuthManager`, never own a private one.
-/// A manager without a refresher can only adopt sibling tokens from disk. Relay 401 recovery then dead-ends whenever no other refresher is alive (sleep/wake, auth.json loss), even with a valid refresh token in memory.
-/// Sharing also puts relay recovery behind the same in-process `refresh_lock` and `permanent_failure` cache as every other consumer. Concurrent recovery paths therefore cannot double-spend a refresh token.
-fn relay_config_for_session(
-    auth: Option<&ChutesAuth>,
-    agent_config: &AgentConfig,
-    shared_auth_manager: &Arc<AuthManager>,
-) -> Option<crate::agent::relay::RelayConfig> {
-    let session = auth?;
-    if should_seed_shared_session(shared_auth_manager.current_or_expired().as_ref(), session) {
-        shared_auth_manager.hot_swap(session.clone());
-    }
-    crate::agent::relay::RelayConfig::for_session(
-        session,
-        &agent_config.login_config,
-        agent_config.endpoints.alpha_test_key.clone(),
-        Some(shared_auth_manager.clone()),
-    )
-}
-/// A bare leader has no local IPC clients; remote prompts arrive *through* the relay, so it must be up before any demand signal could exist.
-/// Gating it on headless registration is a chicken-and-egg deadlock: the agent never registers and tooling reports "No online agents". A leader serving only TUI-dashboard / IDE clients never opens the relay.
-/// It then never pays the per-message clone/parse/log/TLS duplication of mirroring every agent message to the relay. Until the relay starts, `agent_to_ws_tx` stays `None`, so the outbound bridge skips the relay clone entirely. Must be called within a `LocalSet` (uses `spawn_local`).
-fn spawn_leader_relay(
-    slot: Rc<std::cell::RefCell<Option<crate::agent::relay::RelayHandle>>>,
-    relay_config: crate::agent::relay::RelayConfig,
-    relay_on_demand: bool,
-    mut relay_demand_rx: tokio::sync::watch::Receiver<bool>,
-    ws_to_agent_tx: mpsc::UnboundedSender<String>,
-    agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>>,
-    cancel: tokio_util::sync::CancellationToken,
-) {
-    spawn_leader_relay_as(
-        slot,
-        relay_config,
-        relay_on_demand,
-        relay_demand_rx,
-        ws_to_agent_tx,
-        agent_to_ws_tx,
-        cancel,
-        chutes_config::Distribution::current(),
-    );
-}
-fn spawn_leader_relay_as(
-    slot: Rc<std::cell::RefCell<Option<crate::agent::relay::RelayHandle>>>,
-    relay_config: crate::agent::relay::RelayConfig,
-    relay_on_demand: bool,
-    mut relay_demand_rx: tokio::sync::watch::Receiver<bool>,
-    ws_to_agent_tx: mpsc::UnboundedSender<String>,
-    agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>>,
-    cancel: tokio_util::sync::CancellationToken,
-    distribution: chutes_config::Distribution,
-) {
-    use crate::agent::relay::spawn_relay_connection;
-    if !distribution.allows(chutes_config::Capability::RemoteControl) {
-        tracing::info!("relay connection withheld: RemoteControl is off in this distribution");
-        return;
-    }
-    if !relay_on_demand {
-        info!("Starting relay connection (eager)");
-        let (tx, handle) = spawn_relay_connection(relay_config, ws_to_agent_tx, cancel);
-        *agent_to_ws_tx.lock() = Some(tx);
-        *slot.borrow_mut() = Some(handle);
-        return;
-    }
-    let slot_for_task = slot.clone();
-    tokio::task::spawn_local(async move {
-        while !*relay_demand_rx.borrow() {
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return,
-                changed = relay_demand_rx.changed() => {
-                    if changed.is_err() {
-                        // IPC server gone (sender dropped): leader is shutting down; never start the relay
-                        return;
-                    }
-                }
-            }
-        }
-        info!("Headless client registered; starting relay connection");
-        let (tx, handle) = spawn_relay_connection(relay_config, ws_to_agent_tx, cancel);
-        *agent_to_ws_tx.lock() = Some(tx);
-        *slot_for_task.borrow_mut() = Some(handle);
-    });
-}
-/// Everything needed to arm the leader's relay *after* startup. A leader that boots without auth used to disable the relay forever: the decision was made once in [`run_leader`] and never revisited.
-/// On devboxes that turned a transient mint-provider outage at provision time into a permanently invisible box.
-/// The external auth provider succeeded minutes later and the config watcher hot-reloaded the token into the leader. But the relay never connected, the agent never registered, and tooling reported the (healthy) box as "not found online" for its whole lifetime.
-struct DeferredRelayArm {
-    relay_on_demand: bool,
-    relay_demand_rx: tokio::sync::watch::Receiver<bool>,
-    ws_to_agent_tx: mpsc::UnboundedSender<String>,
-    agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>>,
-    cancel: tokio_util::sync::CancellationToken,
-    /// Shared with [`run_leader`]'s shutdown path, which drains it to stop the relay explicitly.
-    slot: Rc<std::cell::RefCell<Option<crate::agent::relay::RelayHandle>>>,
-    login_config: chutes_login::LoginConfig,
-    alpha_test_key: Option<String>,
-}
-impl DeferredRelayArm {
-    /// Arm the relay for a hot-reloaded session if it is relay-eligible. Consumes the parts and returns `None` when the relay was armed.
-    /// Returns `Some(self)` when the session is not relay-eligible, so a later eligible token can still arm.
-    /// Ineligible means BYOK / non-Chutes issuer; see [`RelayConfig::for_session`](crate::agent::relay::RelayConfig::for_session). Must be called within a `LocalSet` (delegates to [`spawn_leader_relay`]).
-    fn arm_if_eligible(
-        self,
-        session: &ChutesAuth,
-        auth_manager: &Arc<AuthManager>,
-    ) -> Option<Self> {
-        self.arm_if_eligible_as(
-            session,
-            auth_manager,
-            chutes_config::Distribution::current(),
-        )
-    }
-    fn arm_if_eligible_as(
-        self,
-        session: &ChutesAuth,
-        auth_manager: &Arc<AuthManager>,
-        distribution: chutes_config::Distribution,
-    ) -> Option<Self> {
-        let Some(relay_config) = crate::agent::relay::RelayConfig::for_session(
-            session,
-            &self.login_config,
-            self.alpha_test_key.clone(),
-            Some(auth_manager.clone()),
-        ) else {
-            return Some(self);
-        };
-        info!("Relay-eligible auth token appeared after startup — arming chutes.ai relay");
-        spawn_leader_relay_as(
-            self.slot,
-            relay_config,
-            self.relay_on_demand,
-            self.relay_demand_rx,
-            self.ws_to_agent_tx,
-            self.agent_to_ws_tx,
-            self.cancel,
-            distribution,
-        );
-        None
     }
 }
 /// Close the external-OTEL gate before telemetry init; see [`crate::agent::otel_gate`].
@@ -721,9 +254,6 @@ pub fn apply_otel_config(auth_manager: &AuthManager, login_config: &LoginConfig)
 pub struct LeaderRunOptions {
     /// Keep serving after the last IPC client disconnects (devbox / systemd leaders).
     pub no_exit_on_disconnect: bool,
-    /// Defer the relay until the first headless client registers.
-    pub relay_on_demand: bool,
-    pub auto_update_check: Option<LeaderAutoUpdateConfig>,
     pub memory_config: Option<crate::config::MemoryConfig>,
     /// Start the worker door after readiness; `None` defers to `[cursor_worker] auto_start`.
     /// Inert on a build without worker support.
@@ -739,9 +269,9 @@ fn refuse_in_flight_leader_lock(e: crate::leader::LockError) -> anyhow::Error {
     );
     anyhow::Error::new(e).context("refusing to start a second leader-lock acquirer")
 }
-/// Run the agent in leader mode, accepting IPC connections from multiple clients. When a relay session token is present, the leader connects to the websocket relay after startup (post-auth, post-prefetch).
-/// BYOK / no-session leaders start serving clients over IPC only. A relay-eligible token hot-reloaded later arms the relay via [`DeferredRelayArm`]. IPC server started (`tokio::spawn`); socket bound HERE, before auth.
-/// Bounded non-interactive auth (no blocking model/settings prefetch; those stream in after readiness). `None` (BYOK / no session) is not an error: the relay stays off and a background cold-mint / re-login can start it later.
+/// Run the agent in leader mode, accepting IPC connections from multiple clients over a local socket.
+/// The IPC server is started (`tokio::spawn`); the socket is bound HERE, before auth.
+/// Bounded non-interactive auth (no blocking model/settings prefetch; those stream in after readiness). `None` (BYOK / no session) is not an error.
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn run_leader(
     agent_config: &AgentConfig,
@@ -756,8 +286,6 @@ pub async fn run_leader(
     use tokio_util::sync::CancellationToken;
     let LeaderRunOptions {
         no_exit_on_disconnect,
-        relay_on_demand,
-        auto_update_check,
         memory_config,
         cursor_worker: cursor_worker_boot,
     } = options;
@@ -824,7 +352,6 @@ pub async fn run_leader(
     });
     let (ipc_to_agent_tx, mut ipc_to_agent_rx) = mpsc::unbounded_channel::<String>();
     let (agent_to_ipc_tx, agent_to_ipc_rx) = mpsc::unbounded_channel::<String>();
-    let (ws_to_agent_tx, mut ws_to_agent_rx) = mpsc::unbounded_channel::<String>();
     let (acp_incoming_rx, acp_incoming_tx) = simplex(MAX_BUFFER_SIZE);
     let (acp_outgoing_rx, acp_outgoing_tx) = simplex(MAX_BUFFER_SIZE);
     let incoming = acp_incoming_rx.compat();
@@ -834,7 +361,6 @@ pub async fn run_leader(
     let _cancel_on_exit = cancel.clone().drop_guard();
     let (ready_tx, ready_rx) = watch::channel(false);
     let (shutdown_tx, _shutdown_reason_rx) = watch::channel(ShutdownReason::Manual);
-    let (relay_demand_tx, relay_demand_rx) = watch::channel(false);
     let client_count = Arc::new(AtomicUsize::new(0));
     let agent_busy = Arc::new(AtomicBool::new(false));
     let agent_activity = crate::agent::activity::AgentActivity::default();
@@ -873,7 +399,6 @@ pub async fn run_leader(
             agent_busy_for_server,
             agent_activity_for_server,
             ready_rx,
-            relay_demand_tx,
             shutdown_tx_for_server,
             None,
             control_state,
@@ -941,7 +466,6 @@ pub async fn run_leader(
     {
         shared_auth_manager.hot_swap(session.clone());
     }
-    let relay_config = relay_config_for_session(auth.as_ref(), &agent_config, &shared_auth_manager);
     workspace_control.set_auth_manager(shared_auth_manager.clone());
     cursor_worker_control.set_auth_manager(shared_auth_manager.clone());
     let auth_manager_for_agent = shared_auth_manager.clone();
@@ -1042,32 +566,9 @@ pub async fn run_leader(
                     }
                 }
             });
-            let acp_incoming_tx_ws = acp_incoming_tx.clone();
-            let roster_merge_ws = roster_merge.clone();
-            tokio::task::spawn_local(async move {
-                while let Some(msg) = ws_to_agent_rx.recv().await {
-                    roster_merge_ws.observe_inbound(&msg);
-                    let mut tx = acp_incoming_tx_ws.lock().await;
-                    if tx.write_all(msg.as_bytes()).await.is_err()
-                        || tx.write_all(b"\n").await.is_err()
-                    {
-                        warn!("Failed to write WS message to agent");
-                        break;
-                    }
-                }
-            });
-            let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> = Rc::new(
-                Mutex::new(None),
-            );
             let fan_out = {
-                let agent_to_ws_tx = agent_to_ws_tx.clone();
                 let agent_to_ipc_tx = agent_to_ipc_tx_clone;
                 move |msg: String| {
-                    let maybe_tx = agent_to_ws_tx.lock();
-                    if let Some(ref tx) = *maybe_tx {
-                        let _ = tx.send(msg.clone());
-                    }
-                    drop(maybe_tx);
                     let _ = agent_to_ipc_tx.send(msg);
                 }
             };
@@ -1116,37 +617,6 @@ pub async fn run_leader(
                     }
                 });
             }
-            let relay_handle_slot: Rc<
-                std::cell::RefCell<Option<crate::agent::relay::RelayHandle>>,
-            > = Rc::new(std::cell::RefCell::new(None));
-            let mut deferred_relay_arm: Option<DeferredRelayArm> = None;
-            if let Some(relay_config) = relay_config {
-                spawn_leader_relay(
-                    relay_handle_slot.clone(),
-                    relay_config,
-                    relay_on_demand,
-                    relay_demand_rx,
-                    ws_to_agent_tx.clone(),
-                    agent_to_ws_tx.clone(),
-                    cancel_clone.clone(),
-                );
-            } else {
-                info!(
-                    "Relay not started: no relay session token \
-                     (BYOK / local-only leader); will arm if an eligible \
-                     token is hot-reloaded"
-                );
-                deferred_relay_arm = Some(DeferredRelayArm {
-                    relay_on_demand,
-                    relay_demand_rx,
-                    ws_to_agent_tx: ws_to_agent_tx.clone(),
-                    agent_to_ws_tx: agent_to_ws_tx.clone(),
-                    cancel: cancel_clone.clone(),
-                    slot: relay_handle_slot.clone(),
-                    login_config: agent_config.login_config.clone(),
-                    alpha_test_key: agent_config.endpoints.alpha_test_key.clone(),
-                });
-            }
             {
                 let control = cursor_worker_control;
                 let cancel = cancel_clone.clone();
@@ -1154,21 +624,7 @@ pub async fn run_leader(
                     control.start_at_boot(cursor_worker_boot, &cancel, leader_pid).await;
                 });
             }
-            let update_cancel = cancel_clone.clone();
-            if let Some(update_config) = auto_update_check {
-                let agent_busy_for_update = agent_busy.clone();
-                let agent_activity_for_update = agent_activity.clone();
-                let cancel_for_update = cancel_clone.clone();
-                tokio::spawn(
-                    run_auto_update_checker(
-                        update_config,
-                        agent_busy_for_update,
-                        agent_activity_for_update,
-                        cancel_for_update,
-                        shutdown_tx,
-                    ),
-                );
-            }
+            let leader_cancel = cancel_clone.clone();
             let cwd_for_watcher = std::env::current_dir().unwrap_or_default();
             let mut watch_paths = crate::config::find_project_configs(&cwd_for_watcher);
             watch_paths
@@ -1256,17 +712,7 @@ pub async fn run_leader(
                                 }),
                                 ),
                             );
-                            let session_for_relay = deferred_relay_arm
-                                .is_some()
-                                .then(|| (*auth).clone());
                             auth_manager_for_config.hot_swap(*auth);
-                            if let (Some(arm), Some(session)) = (
-                                deferred_relay_arm.take(),
-                                session_for_relay,
-                            ) {
-                                deferred_relay_arm = arm
-                                    .arm_if_eligible(&session, &auth_manager_for_config);
-                            }
                             models_manager_for_config.on_auth_changed().await;
                             let line = internal_reload_request_line(
                                 "config-auth-reloaded",
@@ -1396,51 +842,19 @@ pub async fn run_leader(
                 _ = ipc_handle => {
                     info!("IPC server stopped, shutting down leader");
                 }
-                _ = update_cancel.cancelled() => {
+                _ = leader_cancel.cancelled() => {
                     info!("Leader cancelled");
                 }
-            }
-            if let Some(relay_handle) = relay_handle_slot.borrow_mut().take() {
-                relay_handle.stop();
             }
             anyhow::Ok(())
         })
         .await?;
-    crate::upload::drain_pending_uploads(PERSISTENT_EXIT_DRAIN).await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     Ok(())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicU32;
-    use tokio::sync::watch;
-    use tokio_util::sync::CancellationToken;
-    /// Create a throwaway shutdown_tx for tests that don't care about the reason.
-    fn dummy_shutdown_tx() -> watch::Sender<crate::leader::ShutdownReason> {
-        watch::channel(crate::leader::ShutdownReason::Manual).0
-    }
-    /// Helper: build a LeaderAutoUpdateConfig whose check_fn always returns the given value.
-    fn always_config(update_available: bool) -> LeaderAutoUpdateConfig {
-        LeaderAutoUpdateConfig {
-            check_interval: Duration::from_millis(10),
-            check_fn: Box::new(move || Box::pin(async move { update_available })),
-        }
-    }
-    /// Helper: build a LeaderAutoUpdateConfig that returns `false` for the first `skip` calls, then `true` for all subsequent calls.
-    fn delayed_update_config(skip: u32) -> LeaderAutoUpdateConfig {
-        let counter = Arc::new(AtomicU32::new(0));
-        LeaderAutoUpdateConfig {
-            check_interval: Duration::from_millis(10),
-            check_fn: Box::new(move || {
-                let counter = counter.clone();
-                Box::pin(async move {
-                    let n = counter.fetch_add(1, Ordering::Relaxed);
-                    n >= skip
-                })
-            }),
-        }
-    }
     fn oidc_session(key: &str, create_time: chrono::DateTime<chrono::Utc>) -> ChutesAuth {
         ChutesAuth {
             key: key.into(),
@@ -1480,45 +894,6 @@ mod tests {
             Some(&sibling_fresher),
             &session
         ));
-    }
-    /// Mock relay WS server: counts accepted WebSocket connections and holds each open so the relay loop doesn't immediately reconnect.
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn spawn_mock_relay_server() -> (std::net::SocketAddr, Arc<AtomicU32>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let count = Arc::new(AtomicU32::new(0));
-        let count_clone = count.clone();
-        tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = listener.accept().await else {
-                    break;
-                };
-                let count = count_clone.clone();
-                tokio::spawn(async move {
-                    let Ok(_ws) = tokio_tungstenite::accept_async(stream).await else {
-                        return;
-                    };
-                    count.fetch_add(1, Ordering::SeqCst);
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                });
-            }
-        });
-        (addr, count)
-    }
-    /// A `RelayConfig` built via the production constructor (`for_session`) with a relay-eligible first-party OIDC session.
-    fn test_relay_config(addr: std::net::SocketAddr) -> crate::agent::relay::RelayConfig {
-        let auth = ChutesAuth {
-            auth_mode: AuthMode::Oidc,
-            oidc_issuer: Some(chutes_login::CHUTES_OAUTH2_ISSUER.to_string()),
-            ..ChutesAuth::test_default()
-        };
-        let cfg = chutes_login::LoginConfig {
-            ws_url: format!("ws://{addr}"),
-            ws_origin: format!("http://{addr}"),
-            ..Default::default()
-        };
-        crate::agent::relay::RelayConfig::for_session(&auth, &cfg, None, None)
-            .expect("first-party OIDC session must be relay-eligible")
     }
     /// The embedded startup gate (every pager `--no-leader` / fallback path) must be fail-closed by construction.
     /// A session user stays closed until the agent resolves settings, even when an env API key is also present.
@@ -1582,292 +957,6 @@ mod tests {
             "a session user must boot fail-closed even with an env key set"
         );
     }
-    /// Wait until at least one relay connection is accepted, or panic.
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn wait_for_connection(count: &Arc<AtomicU32>, context: &str) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while count.load(Ordering::SeqCst) == 0 {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "relay never connected: {context}"
-            );
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    }
-    /// Regression test for the bare-leader relay gating bug. A bare `chutes-build agent leader` (devbox/systemd: no local IPC clients, `relay_on_demand == false`) must connect the relay eagerly.
-    /// Remote prompts arrive *through* the relay, so on such a leader no headless-registration demand signal can ever fire.
-    /// Gating the relay on it means the agent never registers with the backend ("No online agents") even though the box is healthy.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn eager_relay_connects_without_any_ipc_client() {
-        let (addr, count) = spawn_mock_relay_server().await;
-        let config = test_relay_config(addr);
-        let cancel = CancellationToken::new();
-        let (ws_to_agent_tx, _ws_to_agent_rx) = mpsc::unbounded_channel();
-        let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> =
-            Rc::new(Mutex::new(None));
-        let (_demand_tx, demand_rx) = watch::channel(false);
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let slot = Rc::new(std::cell::RefCell::new(None));
-                spawn_leader_relay_as(
-                    slot.clone(),
-                    config,
-                    false,
-                    demand_rx,
-                    ws_to_agent_tx,
-                    agent_to_ws_tx.clone(),
-                    cancel.clone(),
-                    chutes_config::Distribution::STOCK,
-                );
-                assert!(
-                    slot.borrow().is_some(),
-                    "eager mode must park the RelayHandle immediately"
-                );
-                assert!(
-                    agent_to_ws_tx.lock().is_some(),
-                    "eager mode must install agent_to_ws_tx immediately"
-                );
-                wait_for_connection(&count, "bare leader with no IPC clients").await;
-            })
-            .await;
-        cancel.cancel();
-    }
-    /// With `relay_on_demand == true` (leader auto-spawned by an interactive client), the relay must stay off.
-    /// It connects only when the first headless registration flips the demand watch.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn on_demand_relay_waits_for_headless_demand_signal() {
-        let (addr, count) = spawn_mock_relay_server().await;
-        let config = test_relay_config(addr);
-        let cancel = CancellationToken::new();
-        let (ws_to_agent_tx, _ws_to_agent_rx) = mpsc::unbounded_channel();
-        let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> =
-            Rc::new(Mutex::new(None));
-        let (demand_tx, demand_rx) = watch::channel(false);
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let slot = Rc::new(std::cell::RefCell::new(None));
-                spawn_leader_relay_as(
-                    slot.clone(),
-                    config,
-                    true,
-                    demand_rx,
-                    ws_to_agent_tx,
-                    agent_to_ws_tx.clone(),
-                    cancel.clone(),
-                    chutes_config::Distribution::STOCK,
-                );
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                assert_eq!(
-                    count.load(Ordering::SeqCst),
-                    0,
-                    "on-demand relay must not connect before a headless client registers"
-                );
-                assert!(agent_to_ws_tx.lock().is_none());
-                demand_tx.send(true).unwrap();
-                wait_for_connection(&count, "after headless demand signal").await;
-            })
-            .await;
-        cancel.cancel();
-    }
-    /// CHUTES withholds RemoteControl: even eager mode must park no handle
-    /// and open no relay connection.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn chutes_distribution_spawns_no_leader_relay() {
-        let (addr, count) = spawn_mock_relay_server().await;
-        let config = test_relay_config(addr);
-        let cancel = CancellationToken::new();
-        let (ws_to_agent_tx, _ws_to_agent_rx) = mpsc::unbounded_channel();
-        let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> =
-            Rc::new(Mutex::new(None));
-        let (_demand_tx, demand_rx) = watch::channel(false);
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let slot = Rc::new(std::cell::RefCell::new(None));
-                spawn_leader_relay(
-                    slot.clone(),
-                    config,
-                    false,
-                    demand_rx,
-                    ws_to_agent_tx,
-                    agent_to_ws_tx.clone(),
-                    cancel.clone(),
-                );
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                assert!(
-                    slot.borrow().is_none(),
-                    "withheld relay must park no handle"
-                );
-                assert!(agent_to_ws_tx.lock().is_none());
-                assert_eq!(
-                    count.load(Ordering::SeqCst),
-                    0,
-                    "withheld relay must open no connection"
-                );
-            })
-            .await;
-        cancel.cancel();
-    }
-    /// Regression test for the "leader booted without auth is invisible forever" bug. A leader that starts with no session (e.g. a devbox whose initial mint hit a provider outage) must still arm the relay.
-    /// The arm fires when a relay-eligible token is later hot-reloaded. For a non-eligible token it must hand the parts back (not consume them), so a later eligible one can still arm.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn deferred_arm_connects_relay_when_auth_appears() {
-        let (addr, count) = spawn_mock_relay_server().await;
-        let cancel = CancellationToken::new();
-        let (ws_to_agent_tx, _ws_to_agent_rx) = mpsc::unbounded_channel();
-        let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> =
-            Rc::new(Mutex::new(None));
-        let (_demand_tx, demand_rx) = watch::channel(false);
-        let slot = Rc::new(std::cell::RefCell::new(None));
-        let login_config = chutes_login::LoginConfig {
-            ws_url: format!("ws://{addr}"),
-            ws_origin: format!("http://{addr}"),
-            ..Default::default()
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let auth_manager = Arc::new(AuthManager::new(tmp.path(), login_config.clone()));
-        let arm = DeferredRelayArm {
-            relay_on_demand: false,
-            relay_demand_rx: demand_rx,
-            ws_to_agent_tx,
-            agent_to_ws_tx: agent_to_ws_tx.clone(),
-            cancel: cancel.clone(),
-            slot: slot.clone(),
-            login_config,
-            alpha_test_key: None,
-        };
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let ineligible = ChutesAuth::test_default();
-                let arm = arm
-                    .arm_if_eligible_as(
-                        &ineligible,
-                        &auth_manager,
-                        chutes_config::Distribution::STOCK,
-                    )
-                    .expect("non-eligible token must hand the parts back");
-                assert!(slot.borrow().is_none(), "no handle parked yet");
-                assert_eq!(
-                    count.load(Ordering::SeqCst),
-                    0,
-                    "non-eligible token must not connect the relay"
-                );
-                let eligible = ChutesAuth {
-                    auth_mode: AuthMode::Oidc,
-                    oidc_issuer: Some(chutes_login::CHUTES_OAUTH2_ISSUER.to_string()),
-                    ..ChutesAuth::test_default()
-                };
-                assert!(
-                    arm.arm_if_eligible_as(
-                        &eligible,
-                        &auth_manager,
-                        chutes_config::Distribution::STOCK
-                    )
-                    .is_none(),
-                    "eligible token must consume the arm parts"
-                );
-                assert!(
-                    slot.borrow().is_some(),
-                    "handle must be parked in the shared shutdown slot"
-                );
-                assert!(
-                    agent_to_ws_tx.lock().is_some(),
-                    "outbound relay sender must be installed"
-                );
-                wait_for_connection(&count, "deferred arm after auth hot-reload").await;
-            })
-            .await;
-        cancel.cancel();
-    }
-    /// End-to-end for the merge reconciliation: a background cold-mint persists a relay-eligible session to auth.json.
-    /// The config watcher emits `ConfigUpdate::Auth`, and that arms the deferred relay.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn cold_mint_auth_write_arms_deferred_relay() {
-        use crate::config::reloader::{ConfigReloader, ConfigUpdate, hash_auth_key};
-        let (addr, _count) = spawn_mock_relay_server().await;
-        let login_config = chutes_login::LoginConfig {
-            ws_url: format!("ws://{addr}"),
-            ws_origin: format!("http://{addr}"),
-            ..Default::default()
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let scope = "https://test.example.com".to_string();
-        let session = ChutesAuth {
-            auth_mode: AuthMode::Oidc,
-            oidc_issuer: Some(chutes_login::CHUTES_OAUTH2_ISSUER.to_string()),
-            ..ChutesAuth::test_default()
-        };
-        let mut store = std::collections::BTreeMap::new();
-        store.insert(scope.clone(), session);
-        std::fs::write(
-            tmp.path().join("auth.json"),
-            serde_json::to_string_pretty(&store).unwrap(),
-        )
-        .unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut reloader = ConfigReloader::new(
-            tmp.path().to_path_buf(),
-            hash_auth_key("sessionless-boot"),
-            toml::Value::Table(Default::default()),
-            scope,
-            None,
-            tx,
-            None,
-        );
-        reloader.reload_auth().unwrap();
-        let ConfigUpdate::Auth(minted) = rx
-            .try_recv()
-            .expect("cold-mint auth.json write must emit ConfigUpdate::Auth")
-        else {
-            panic!("expected ConfigUpdate::Auth");
-        };
-        let auth_manager = Arc::new(AuthManager::new(tmp.path(), login_config.clone()));
-        let (ws_to_agent_tx, _ws_to_agent_rx) = mpsc::unbounded_channel();
-        let agent_to_ws_tx: Rc<Mutex<Option<mpsc::UnboundedSender<String>>>> =
-            Rc::new(Mutex::new(None));
-        let agent_to_ws_tx_probe = agent_to_ws_tx.clone();
-        let (_demand_tx, demand_rx) = watch::channel(false);
-        let slot = Rc::new(std::cell::RefCell::new(None));
-        let cancel = CancellationToken::new();
-        let arm = DeferredRelayArm {
-            relay_on_demand: false,
-            relay_demand_rx: demand_rx,
-            ws_to_agent_tx,
-            agent_to_ws_tx,
-            cancel: cancel.clone(),
-            slot: slot.clone(),
-            login_config,
-            alpha_test_key: None,
-        };
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                assert!(
-                    arm.arm_if_eligible_as(
-                        &minted,
-                        &auth_manager,
-                        chutes_config::Distribution::STOCK
-                    )
-                    .is_none(),
-                    "a cold-minted relay-eligible session must arm the relay"
-                );
-                assert!(slot.borrow().is_some(), "relay handle must be parked");
-                assert!(
-                    agent_to_ws_tx_probe.lock().is_some(),
-                    "outbound relay sender must be installed"
-                );
-            })
-            .await;
-        cancel.cancel();
-    }
     #[test]
     fn internal_reload_request_line_carries_id_params_and_newline() {
         let line = internal_reload_request_line(
@@ -1879,7 +968,7 @@ mod tests {
         let msg: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
         assert_eq!(
             msg.get("method").and_then(|v| v.as_str()),
-            Some("_chutes.build/internal/reload_models"),
+            Some("_chutes.ai/internal/reload_models"),
             "wire method must carry the `_` ext prefix or the ACP decoder \
              rejects it with method_not_found"
         );
@@ -1908,306 +997,7 @@ mod tests {
         let msg: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
         assert_eq!(
             msg.get("method").and_then(|v| v.as_str()),
-            Some("_chutes.build/internal/auth_cleared")
-        );
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_cancels_when_update_available_and_agent_idle() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let cancel = CancellationToken::new();
-        let config = always_config(true);
-        tokio::time::timeout(
-            Duration::from_secs(2),
-            run_auto_update_checker(
-                config,
-                agent_busy,
-                crate::agent::activity::AgentActivity::default(),
-                cancel.clone(),
-                dummy_shutdown_tx(),
-            ),
-        )
-        .await
-        .expect("checker should complete within timeout");
-        assert!(cancel.is_cancelled(), "cancel token should be triggered");
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_defers_when_agent_busy() {
-        let agent_busy = Arc::new(AtomicBool::new(true));
-        let cancel = CancellationToken::new();
-        let config = delayed_update_config(0);
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(
-            !cancel_clone.is_cancelled(),
-            "cancel token should NOT be triggered when agent is busy"
-        );
-        cancel_clone.cancel();
-        let _ = checker.await;
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_no_cancel_when_no_update_available() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let cancel = CancellationToken::new();
-        let config = always_config(false);
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(
-            !cancel_clone.is_cancelled(),
-            "cancel token should NOT be triggered when no update is available"
-        );
-        cancel_clone.cancel();
-        let _ = checker.await;
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_cancels_after_agent_becomes_idle() {
-        let agent_busy = Arc::new(AtomicBool::new(true));
-        let cancel = CancellationToken::new();
-        let config = always_config(true);
-        let agent_busy_clone = agent_busy.clone();
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(
-            !cancel_clone.is_cancelled(),
-            "should not cancel while agent is busy"
-        );
-        agent_busy_clone.store(false, Ordering::Relaxed);
-        tokio::time::timeout(Duration::from_secs(2), checker)
-            .await
-            .expect("checker should complete within timeout")
-            .expect("checker task should not panic");
-        assert!(
-            cancel_clone.is_cancelled(),
-            "cancel token should be triggered after agent becomes idle"
-        );
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_stops_when_externally_cancelled() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let cancel = CancellationToken::new();
-        let config = always_config(false);
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        cancel_clone.cancel();
-        tokio::time::timeout(Duration::from_secs(2), checker)
-            .await
-            .expect("checker should exit within timeout after external cancel")
-            .expect("checker task should not panic");
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_calls_check_fn_multiple_times() {
-        let call_count = Arc::new(AtomicU32::new(0));
-        let call_count_clone = call_count.clone();
-        let agent_busy = Arc::new(AtomicBool::new(true));
-        let cancel = CancellationToken::new();
-        let config = LeaderAutoUpdateConfig {
-            check_interval: Duration::from_millis(10),
-            check_fn: Box::new(move || {
-                let cc = call_count_clone.clone();
-                Box::pin(async move {
-                    cc.fetch_add(1, Ordering::Relaxed);
-                    true
-                })
-            }),
-        };
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let calls = call_count.load(Ordering::Relaxed);
-        assert!(
-            calls >= 2,
-            "check_fn should have been called multiple times, got {}",
-            calls
-        );
-        cancel_clone.cancel();
-        let _ = checker.await;
-    }
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_cancels_during_hanging_check_fn() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let cancel = CancellationToken::new();
-        let config = LeaderAutoUpdateConfig {
-            check_interval: Duration::from_millis(10),
-            check_fn: Box::new(|| Box::pin(async { futures::future::pending::<bool>().await })),
-        };
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            crate::agent::activity::AgentActivity::default(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        cancel_clone.cancel();
-        tokio::time::timeout(Duration::from_secs(2), checker)
-            .await
-            .expect("checker should exit within timeout even with hanging check_fn")
-            .expect("checker task should not panic");
-    }
-    /// The IPC `agent_busy` flag never sees relay-driven traffic.
-    /// The checker must also defer on the agent-derived activity signal (running turn, pending interaction, or live subagent).
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_defers_when_agent_activity_busy() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let activity = crate::agent::activity::AgentActivity::default();
-        activity.subagent_gauge().store(1, Ordering::Relaxed);
-        let cancel = CancellationToken::new();
-        let config = always_config(true);
-        let cancel_clone = cancel.clone();
-        let checker = tokio::spawn(run_auto_update_checker(
-            config,
-            agent_busy,
-            activity.clone(),
-            cancel.clone(),
-            dummy_shutdown_tx(),
-        ));
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(
-            !cancel_clone.is_cancelled(),
-            "must not shut down while the agent (not IPC) is busy"
-        );
-        activity.subagent_gauge().store(0, Ordering::Relaxed);
-        tokio::time::timeout(Duration::from_secs(2), checker)
-            .await
-            .expect("checker should complete within timeout")
-            .expect("checker task should not panic");
-        assert!(cancel_clone.is_cancelled());
-    }
-    /// A permanently-busy signal must not pin the leader to an old binary forever: after MAX_AUTO_UPDATE_BUSY_DEFERRALS the update proceeds.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_forces_shutdown_after_deferral_limit() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let activity = crate::agent::activity::AgentActivity::default();
-        activity.subagent_gauge().store(1, Ordering::Relaxed);
-        let cancel = CancellationToken::new();
-        let config = always_config(true);
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            run_auto_update_checker(
-                config,
-                agent_busy,
-                activity,
-                cancel.clone(),
-                dummy_shutdown_tx(),
-            ),
-        )
-        .await
-        .expect("checker should force shutdown after the deferral limit");
-        assert!(cancel.is_cancelled());
-    }
-    /// Cancelling drops the LocalSet and aborts session actors.
-    /// Before that, the checker must ask every registered session actor to shut down and wait for it to exit, so buffered state reaches disk.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_flushes_sessions_before_cancel() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let activity = crate::agent::activity::AgentActivity::default();
-        let (mut cmd_rx, _prompt_id, _pending) = activity.register_for_test("s1");
-        let cancel = CancellationToken::new();
-        let got_shutdown = Arc::new(AtomicBool::new(false));
-        let got_shutdown_clone = got_shutdown.clone();
-        let cancel_for_actor = cancel.clone();
-        let actor = tokio::spawn(async move {
-            while let Some(cmd) = cmd_rx.recv().await {
-                if matches!(cmd, crate::session::SessionCommand::Shutdown(_)) {
-                    assert!(
-                        !cancel_for_actor.is_cancelled(),
-                        "session flush must happen BEFORE the leader is cancelled"
-                    );
-                    got_shutdown_clone.store(true, Ordering::Relaxed);
-                    return;
-                }
-            }
-        });
-        let config = always_config(true);
-        tokio::time::timeout(
-            Duration::from_secs(2),
-            run_auto_update_checker(
-                config,
-                agent_busy,
-                activity,
-                cancel.clone(),
-                dummy_shutdown_tx(),
-            ),
-        )
-        .await
-        .expect("checker should complete within timeout");
-        assert!(cancel.is_cancelled());
-        actor.await.expect("actor should exit cleanly");
-        assert!(
-            got_shutdown.load(Ordering::Relaxed),
-            "session actor must receive SessionCommand::Shutdown before leader cancel"
-        );
-    }
-    /// When an update is installed and the agent is idle, the checker sends `ShutdownReason::AutoUpdate` via `shutdown_tx` BEFORE cancelling.
-    /// The IPC server then broadcasts the correct reason.
-    #[tokio::test]
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn auto_update_sets_shutdown_reason_auto_update() {
-        let agent_busy = Arc::new(AtomicBool::new(false));
-        let cancel = CancellationToken::new();
-        let (shutdown_tx, mut shutdown_rx) = watch::channel(crate::leader::ShutdownReason::Manual);
-        let config = always_config(true);
-        tokio::time::timeout(
-            Duration::from_secs(2),
-            run_auto_update_checker(
-                config,
-                agent_busy,
-                crate::agent::activity::AgentActivity::default(),
-                cancel.clone(),
-                shutdown_tx,
-            ),
-        )
-        .await
-        .expect("checker should complete within timeout");
-        assert!(cancel.is_cancelled(), "cancel token should be triggered");
-        shutdown_rx.mark_changed();
-        assert_eq!(
-            *shutdown_rx.borrow(),
-            crate::leader::ShutdownReason::AutoUpdate,
-            "shutdown reason must be AutoUpdate for an auto-update-triggered shutdown"
+            Some("_chutes.ai/internal/auth_cleared")
         );
     }
 }

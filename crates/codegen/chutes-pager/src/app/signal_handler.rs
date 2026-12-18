@@ -7,7 +7,7 @@
 //! SIGINT / SIGTERM / SIGHUP are handled in a tokio task.
 //! The handler runs in normal Rust context (not actual signal-handler context).
 //! It can therefore use the full [`crate::app::terminal_restore::emit_terminal_teardown_sequences`] path (locked stderr, conditional cursor-style reset, multiplexer flush).
-//! It then runs `disable_raw_mode`, flushes Sentry/OpenTelemetry, and exits.
+//! It then runs `disable_raw_mode`, flushes local observability, and exits.
 //!
 //! SIGPIPE is intentionally left alone.
 //! The disposition is `SIG_IGN` (Rust's stdlib default), so writes to a closed pipe return `Err(BrokenPipe)` instead of terminating the process.
@@ -187,7 +187,7 @@ pub(crate) fn force_exit(exit_code: i32) -> ! {
     shutdown_with_terminal_restore(exit_code)
 }
 
-/// Restore must precede the (up to 2-second) Sentry flush.
+/// Restore must precede the telemetry flush.
 /// Otherwise the user stares at a raw-mode, alt-screen, mouse-SGR terminal for that whole window.
 /// The writer thread is not reachable from here without a deadlock risk.
 fn shutdown_with_terminal_restore(exit_code: i32) -> ! {
@@ -219,9 +219,7 @@ fn flush_telemetry_and_exit(exit_code: i32) -> ! {
         chutes_tty_utils::global_process_scope().kill_all();
         chutes_tty_utils::restore_native_stderr();
         crate::app::status_line::metrics::global().report_health();
-        chutes_telemetry::sentry::flush_on_shutdown();
     }
-    chutes_telemetry::otel_layer::shutdown_otel();
     // Flush the --debug firehose on TUI signal exit (this path bypasses main's flush).
     chutes_telemetry::debug_log::flush();
     if let Some(path) = chutes_telemetry::span_profile::finalize() {

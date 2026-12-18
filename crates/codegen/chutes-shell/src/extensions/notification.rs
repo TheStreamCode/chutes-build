@@ -611,8 +611,6 @@ pub enum SessionUpdate {
     },
     /// Request for user feedback based on session heuristics
     FeedbackRequest(FeedbackRequestNotification),
-    /// Relay sync status update (connected, disconnected, etc.)
-    RelaySyncStatus(RelaySyncStatus),
     /// Auto-recovery is starting after a prompt failure (e.g. remote/workspace recovery)
     AutoRecoveryStarted {
         /// Current recovery attempt number (1-indexed)
@@ -1340,24 +1338,6 @@ pub const UNAUTHORIZED_NEEDLE: &str = "Unauthorized (401)";
 
 /// Broader sub-needle of [`UNAUTHORIZED_NEEDLE`]; with a known-401 status the pager also matches banner-formatted text.
 pub const HTTP_401_NEEDLE: &str = "(401)";
-
-/// Status updates for relay sync (session sharing) feature.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", tag = "status")]
-pub enum RelaySyncStatus {
-    /// Successfully connected to relay, session is now shareable
-    Connected {
-        /// The URL where this session can be viewed
-        share_url: String,
-    },
-    /// Disconnected from relay (will auto-reconnect)
-    Disconnected,
-    /// Reconnecting to relay
-    Reconnecting {
-        /// Current attempt number
-        attempt: u32,
-    },
-}
 
 /// A diff content item that serializes compatibly with `acp::ToolCallContent::Diff`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]

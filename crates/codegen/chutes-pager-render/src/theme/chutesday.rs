@@ -1,8 +1,7 @@
-//! ChutesDay theme — neutral gray base (light) with deepened accent colors.
+//! ChutesDay theme — the light palette of chutes.ai.
 //!
-//! Light counterpart to ChutesNight. Backgrounds and text use a neutral
-//! grayscale ramp (no blue/warm tint). Accent colors are the same hue
-//! family as ChutesNight but deepened for contrast on light backgrounds.
+//! Light counterpart to ChutesNight: warm paper, deep ink and a copper brand
+//! accent, with the semantic colours deepened for contrast on the cream paper.
 
 use ratatui::style::{Color, Modifier};
 
@@ -16,20 +15,20 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
 mod palette {
     use super::*;
 
-    // ── Backgrounds (neutral light grays) ────────────────────────────────
-    pub const BG: Color = rgb(245, 245, 245); // #f5f5f5 — brightest (terminal bg)
-    pub const BG_DARK: Color = rgb(240, 240, 240); // #f0f0f0
-    pub const BG_STORM_DARK: Color = rgb(234, 234, 234); // #eaeaea
-    pub const BG_STORM: Color = rgb(238, 238, 238); // #eeeeee — main bg
-    pub const BG_HIGHLIGHT: Color = rgb(222, 222, 222); // #dedede — highlight bg
+    // ── Backgrounds (warm paper) ────────────────────────────────────────
+    pub const BG: Color = rgb(243, 240, 232); // #f3f0e8 — chutes.ai cream
+    pub const BG_DARK: Color = rgb(236, 232, 222); // #ece8de
+    pub const BG_STORM_DARK: Color = rgb(226, 220, 205); // #e2dccd
+    pub const BG_STORM: Color = rgb(243, 240, 232); // #f3f0e8 — main bg
+    pub const BG_HIGHLIGHT: Color = rgb(230, 224, 211); // #e6e0d3 — highlight
 
-    // ── Text / grays (neutral dark) ──────────────────────────────────────
-    pub const FG: Color = rgb(38, 38, 38); // #262626 — primary text
-    pub const FG_DARK: Color = rgb(68, 68, 68); // #444444 — secondary text
-    pub const FG_GUTTER: Color = rgb(178, 178, 178); // #b2b2b2 — dim
-    pub const COMMENT: Color = rgb(118, 118, 118); // #767676 — muted
-    pub const DARK3: Color = rgb(142, 142, 142); // #8e8e8e — medium gray
-    pub const DARK5: Color = rgb(98, 98, 98); // #626262 — bright gray
+    // ── Text / grays (warm ink) ──────────────────────────────────────────
+    pub const FG: Color = rgb(25, 30, 35); // #191e23 — chutes.ai ink
+    pub const FG_DARK: Color = rgb(63, 70, 75); // #3f464b — secondary text
+    pub const FG_GUTTER: Color = rgb(163, 164, 157); // #a3a49d — dim
+    pub const COMMENT: Color = rgb(110, 119, 127); // #6e777f — muted
+    pub const DARK3: Color = rgb(137, 147, 155); // #89939b — medium gray
+    pub const DARK5: Color = rgb(72, 81, 87); // #485157 — bright gray
 
     // ── Accent colors (deepened for light-background contrast) ───────────
     pub const BLUE: Color = rgb(47, 100, 210); // #2F64D2
@@ -62,13 +61,13 @@ impl Theme {
             bg_terminal: BG,
 
             accent_user: FG_DARK,
-            accent_assistant: MAGENTA,
-            accent_thinking: MAGENTA,
+            accent_assistant: ORANGE,
+            accent_thinking: ORANGE,
             accent_tool: DARK5,
             accent_system: BLUE,
             accent_error: RED,
             accent_success: GREEN,
-            accent_running: MAGENTA,
+            accent_running: TEAL,
             accent_skill: BLUE,
 
             text_primary: FG,
@@ -89,7 +88,7 @@ impl Theme {
 
             accent_verify: rgb(120, 80, 160), // deep violet (readable on light bg)
 
-            accent_remember: rgb(76, 175, 80), // #4CAF50 — Material Design green (readable on light bg)
+            accent_remember: GREEN, // semantic success green, readable on the cream paper
 
             selection_border: rgb(185, 185, 190),
             prompt_border: rgb(200, 200, 205), // #C8C8CD — dimmer prompt chrome
@@ -98,8 +97,8 @@ impl Theme {
 
             accent_model: TEAL,
 
-            scrollbar_bg: BG_STORM_DARK,
-            scrollbar_fg: BG_HIGHLIGHT,
+            scrollbar_bg: BG_HIGHLIGHT,
+            scrollbar_fg: FG_GUTTER,
 
             diff_delete_bg: RED_LIGHT,
             diff_delete_fg: RED,

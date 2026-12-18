@@ -18,7 +18,7 @@
 //!
 //! The first case produces `error != null`, the second produces `error == null` but `updateAvailable == false`.
 //! Both result in zero visible change for an interactive user.
-//! The in-process auto-update check (`run_update_if_available`) silently swallows the same error and the same "already current" outcome.
+//! The npm check path surfaces the same error and the same "already current" outcome.
 //!
 //! These tests verify the JSON contract so any refactor to `UpdateStatus`, `check_update_status`, or the npm dispatch path will surface a diff.
 

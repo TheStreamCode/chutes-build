@@ -305,6 +305,7 @@ fn unix_style_file_url(_path: &Path) -> Option<Arc<str>> {
     None
 }
 
+#[cfg(windows)]
 fn percent_encode_byte(byte: u8) -> String {
     // RFC 3986 path pchar (unreserved + sub-delims + `:` + `@`), mirroring
     // `Url::from_file_path` so Unix-style paths encode identically on Windows.

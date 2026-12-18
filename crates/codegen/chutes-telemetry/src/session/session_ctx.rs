@@ -173,9 +173,7 @@ pub fn log_session_event<T: TelemetryEvent>(data: T) {
     emit_event_with_origin(EmitterOrigin::Shell, T::NAME, data);
 }
 
-/// Session lifecycle event tagged with the emitting [`EmitterOrigin`]. No external fan-out here: the external stream is
-/// Shell-origin only, and workspace-side callers invoke this directly. An `external = …` macro arm on a workspace-only
-/// event therefore has no effect (pinned by a test in `external::tests`).
+/// Session lifecycle event tagged with the emitting [`EmitterOrigin`]. Workspace-side callers invoke this directly.
 pub fn log_session_event_with_origin<T: TelemetryEvent>(origin: EmitterOrigin, data: T) {
     if !client::is_session_metrics_enabled() {
         return;
@@ -578,69 +576,6 @@ mod tests {
                     .await
                     .expect("join");
                 assert!(!seen, "helper must not invent a ctx");
-            })
-            .await;
-    }
-
-    /// A `TurnCompleted` with no event-carried `session_id` carries one only via the ambient ctx.
-    /// The id is present via the helper and absent from a bare child.
-    #[tokio::test(flavor = "current_thread")]
-    async fn spawn_local_in_session_ctx_puts_session_id_on_work_event() {
-        use crate::external::test_support::{TestStream, build, emit_event_into};
-        use opentelemetry::logs::AnyValue;
-
-        fn work() -> crate::events::TurnCompleted {
-            crate::events::TurnCompleted {
-                outcome: crate::events::Outcome::Completed,
-                duration_ms: 10,
-                tool_call_count: 1,
-                model_id: "model-4".into(),
-                // Left `None` so this exercises the task-local ctx fallback, not the event field.
-                session_id: None,
-                cancellation_category: None,
-                error_category: None,
-                error_code: None,
-                error_detail: None,
-                context_tokens: None,
-                turn_tokens: None,
-            }
-        }
-        fn session_id(stream: &TestStream) -> Option<String> {
-            let logs = stream.logs.get_emitted_logs().expect("in-memory logs");
-            logs.first()?.record.attributes_iter().find_map(|(k, v)| {
-                (k.as_str() == "session.id").then(|| match v {
-                    AnyValue::String(s) => s.as_str().to_owned(),
-                    other => format!("{other:?}"),
-                })
-            })
-        }
-
-        tokio::task::LocalSet::new()
-            .run_until(async {
-                let ctx = TelemetryCtx::new(
-                    "sess-wire".into(),
-                    Arc::new(tokio::sync::Mutex::new(1usize)),
-                );
-                with_session_ctx(ctx, async {
-                    let bare = tokio::task::spawn_local(async {
-                        let s = build(Default::default());
-                        emit_event_into(&s, &work());
-                        session_id(&s)
-                    })
-                    .await
-                    .expect("join");
-                    assert_eq!(bare, None, "bare spawn_local drops session.id");
-
-                    let fixed = spawn_local_in_session_ctx(async {
-                        let s = build(Default::default());
-                        emit_event_into(&s, &work());
-                        session_id(&s)
-                    })
-                    .await
-                    .expect("join");
-                    assert_eq!(fixed.as_deref(), Some("sess-wire"));
-                })
-                .await;
             })
             .await;
     }

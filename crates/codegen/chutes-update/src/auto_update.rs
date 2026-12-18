@@ -1,10 +1,6 @@
 use anyhow::{Context, Result};
-use std::io::{self, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 
 use futures::StreamExt;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -13,25 +9,15 @@ use tokio::io::AsyncWriteExt;
 use crate::cleanup_downloads::cleanup_old_downloads;
 use crate::version::{
     UpdateConfig, fetch_latest_version, get_installed_chutes_version, get_latest_version,
-    is_stable_channel, is_version_cache_fresh, try_fetch_stable_pointer, write_version_cache,
+    is_stable_channel, try_fetch_stable_pointer, write_version_cache,
 };
 use crate::winget::{UPGRADE_COMMAND, WINGET};
-use chutes_shell::util::chutes_home::{chutes_application, chutes_home};
+use chutes_shell::util::chutes_home::chutes_home;
 use chutes_shell::util::config;
 pub use chutes_telemetry::events::CliUpdateTrigger;
 use chutes_telemetry::events::{
     CliUpdate, CliUpdateChannel, CliUpdateErrorKind, CliUpdateInstaller, CliUpdateOutcome,
 };
-
-#[derive(Clone, Copy, Debug)]
-pub enum UpdateRunMode {
-    Blocking,
-    NonBlocking,
-}
-
-const PROMPT_UPDATE_NOW: &str = "Update now? [Y/n/d]";
-const MSG_AUTO_UPDATE_BACKGROUND: &str = "Auto-update running in background.";
-const MSG_RUN_UPDATE_MANUAL: &str = "Run `chutes-build update` to get the latest version.";
 
 /// Manual-install one-liner for this platform's bootstrap installer. On Unix the variable must prefix `bash` (which runs
 /// install.sh), not `curl`. In `VAR=x curl … | bash` the assignment applies to `curl` only and install.sh would fall back
@@ -382,106 +368,6 @@ async fn fetch_update_plan(
     Ok(plan_for(policy, latest))
 }
 
-/// Installer and version the leader/background path should converge to: an upgrade OR an authoritative-installer rollback.
-/// `None` means stay put.
-/// Gates on the installer (via `installer_allows_downgrade`) so npm is never downgraded; the decision depends on the installer, never the caller.
-pub async fn auto_update_target(update_config: &UpdateConfig) -> Option<(&'static str, String)> {
-    let installer = get_installer().await?;
-    if installer == WINGET {
-        return None;
-    }
-    let current = get_installed_chutes_version();
-    let policy = config::VersionPolicy::resolve();
-    let UpdatePlan::Install { target, .. } = fetch_update_plan(installer, update_config, &policy)
-        .await
-        .ok()?
-    else {
-        return None;
-    };
-    needs_update(
-        &current,
-        &target,
-        &update_config.channel,
-        installer_allows_downgrade(installer),
-    )
-    .unwrap_or(false)
-    .then_some((installer, target))
-}
-
-/// Outcome of [`ensure_latest_on_disk`].
-#[derive(Debug)]
-pub struct EnsureLatestOutcome {
-    /// Version this call downloaded and installed; `None` when the disk was already current (or there was no installer).
-    pub installed: Option<String>,
-    /// The running process differs from what is now on disk in the channel's update direction.
-    /// The caller should relaunch onto the on-disk binary.
-    pub relaunch_needed: bool,
-}
-
-/// Unlike [`run_update`] this never uses the compiled-in version for the download decision. A binary already installed by
-/// another process (TUI background download, explicit `chutes-build update`) is reused as-is. On Windows a busy leader therefore
-/// still re-downloads hourly; only the symlink layout can prove the disk is current without exec'ing the binary.
-pub async fn ensure_latest_on_disk(update_config: &UpdateConfig) -> Result<EnsureLatestOutcome> {
-    let _ensure_span = chutes_telemetry::region!(
-        "update.ensure_latest",
-        chutes_telemetry::region::Parent::Inherit
-    );
-    let mut outcome = EnsureLatestOutcome {
-        installed: None,
-        relaunch_needed: false,
-    };
-    let Some(installer) = get_installer().await else {
-        return Ok(outcome);
-    };
-    if installer == WINGET {
-        return Ok(outcome);
-    }
-    heal_managed_install(installer).await;
-    let allow_downgrade = installer_allows_downgrade(installer);
-    let policy = config::VersionPolicy::resolve();
-    let UpdatePlan::Install { target, .. } =
-        fetch_update_plan(installer, update_config, &policy).await?
-    else {
-        return Ok(outcome);
-    };
-
-    let effective_current =
-        disk_version_for_installer(installer).unwrap_or_else(get_installed_chutes_version);
-    if needs_update(
-        &effective_current,
-        &target,
-        &update_config.channel,
-        allow_downgrade,
-    )
-    .unwrap_or(false)
-    {
-        run_install_script(
-            installer,
-            Some(&target),
-            update_config,
-            CliUpdateTrigger::LeaderConverge,
-        )
-        .await?;
-        // The leader relaunches right after a successful converge and would die with the event still in flight
-        // Failures keep it alive, so successes would under-report. The install is already done.
-        chutes_telemetry::session_ctx::drain_pending(chutes_telemetry::session_ctx::CLI_DRAIN)
-            .await;
-        outcome.installed = Some(target.clone());
-    }
-
-    // Relaunch when the running binary differs from what's on disk in the channel's update direction
-    // This covers binaries installed by other processes, not just the install above
-    let running = get_installed_chutes_version();
-    if let Some(disk_now) =
-        disk_version_for_installer(installer).or_else(|| outcome.installed.clone())
-    {
-        outcome.relaunch_needed =
-            needs_update(&running, &disk_now, &update_config.channel, allow_downgrade)
-                .unwrap_or(false);
-    }
-    Ok(outcome)
-}
-
 /// Disk-version probe gated on the installer actually maintaining the managed `~/.chutes-build/bin/chutes-build` symlink. Only the
 /// internal (install.sh / CDN) and gh-release installers write that symlink. npm manages its own global install, so a
 /// symlink left over from a previous internal install would LIE about the npm install's version.
@@ -604,366 +490,6 @@ fn installer_allows_downgrade(installer: &str) -> bool {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct UpdateAvailable {
-    /// The latest version string (e.g. "0.1.200").
-    pub latest_version: String,
-}
-
-/// Outcome of [`check_update_background`].
-pub struct BackgroundUpdateCheck {
-    /// `Some` when the *running* binary is older than the channel pointer; drives the in-TUI restart hint regardless of who downloads the binary.
-    pub update: Option<UpdateAvailable>,
-    /// Handle to the background `chutes-build update` child, `Some` only when a download was actually started (the on-disk install was behind the pointer).
-    /// The TUI parks this and `wait()`s on it at quit-for-update time instead of spawning a second downloader.
-    pub download: Option<tokio::process::Child>,
-}
-
-impl BackgroundUpdateCheck {
-    fn none() -> Self {
-        Self {
-            update: None,
-            download: None,
-        }
-    }
-}
-
-/// Check for available updates without blocking the TUI startup. Sets [`BackgroundUpdateCheck::update`] when the running
-/// binary is older than the channel pointer. If `auto_update` is enabled and the on-disk install is also behind the
-/// pointer, kicks off a download (a detached `chutes-build update` child). Only the restart hint is shown.
-pub async fn check_update_background(update_config: &UpdateConfig) -> BackgroundUpdateCheck {
-    let Some(installer) = get_installer().await else {
-        return BackgroundUpdateCheck::none();
-    };
-    if installer == WINGET {
-        return BackgroundUpdateCheck::none();
-    }
-
-    heal_managed_install(installer).await;
-
-    if is_version_cache_fresh().await {
-        return BackgroundUpdateCheck::none();
-    }
-
-    let current_config = config::load_config().await;
-    if current_config.cli.auto_update == Some(false) {
-        return BackgroundUpdateCheck::none();
-    }
-
-    let current_version = get_installed_chutes_version();
-    let policy = config::VersionPolicy::resolve();
-    let target_version = match fetch_update_plan(installer, update_config, &policy).await {
-        Ok(UpdatePlan::Install { target, .. }) => target,
-        Ok(UpdatePlan::Skip { .. } | UpdatePlan::Unavailable { .. }) | Err(_) => {
-            return BackgroundUpdateCheck::none();
-        }
-    };
-
-    let allow_downgrade = installer_allows_downgrade(installer);
-    if !needs_update(
-        &current_version,
-        &target_version,
-        &update_config.channel,
-        allow_downgrade,
-    )
-    .unwrap_or(false)
-    {
-        let stable_ptr = try_fetch_stable_pointer().await;
-        write_version_cache(&target_version, stable_ptr.as_deref()).await;
-        return BackgroundUpdateCheck::none();
-    }
-
-    // Only download when the on-disk install is behind the pointer. The running process being stale (checked above) just
-    // means "show the restart hint". The quit-for-update path's `chutes-build update` child resolves to "Already up to date" against
-    // the same disk state. For npm a leftover symlink would wrongly suppress the download (see `disk_version_for_installer`)
-    let disk_needs_download = match disk_version_for_installer(installer) {
-        Some(disk) => needs_update(
-            &disk,
-            &target_version,
-            &update_config.channel,
-            allow_downgrade,
-        )
-        .unwrap_or(true),
-        None => true,
-    };
-
-    // Kick off a non-blocking download so the binary is ready when the user restarts (or accepts the in-TUI restart prompt)
-    let download = if disk_needs_download {
-        match run_update_subcommand(UpdateRunMode::NonBlocking, CliUpdateTrigger::AutoBackground)
-            .await
-        {
-            Ok(child) => child,
-            Err(e) => {
-                tracing::warn!("Background update download failed to start: {e}");
-                None
-            }
-        }
-    } else {
-        tracing::info!(
-            target_version = %target_version,
-            "Background update: target already on disk, skipping download"
-        );
-        None
-    };
-
-    BackgroundUpdateCheck {
-        update: Some(UpdateAvailable {
-            latest_version: target_version,
-        }),
-        download,
-    }
-}
-
-/// Returns Ok(true) if a blocking update ran; otherwise Ok(false).
-pub async fn run_update_if_available(
-    run_mode: UpdateRunMode,
-    interactive: bool,
-    trigger: CliUpdateTrigger,
-    update_config: &UpdateConfig,
-) -> Result<bool> {
-    let Some(inst) = get_installer().await else {
-        return Ok(false);
-    };
-
-    heal_managed_install(inst).await;
-
-    if is_version_cache_fresh().await {
-        return Ok(false);
-    }
-
-    let current_config = config::load_config().await;
-
-    if current_config.cli.auto_update == Some(false) {
-        return Ok(false);
-    }
-
-    // Resolve effective auto_update: None defaults to true (first-run).
-    let auto_update = current_config.cli.auto_update.unwrap_or(true);
-
-    if current_config.cli.auto_update.is_none()
-        && inst != WINGET
-        && let Err(e) = config::update_config(|st| {
-            if st.cli.auto_update.is_none() {
-                st.cli.auto_update = Some(true);
-            }
-        })
-        .await
-    {
-        tracing::warn!("Failed to save auto-update setting: {}", e);
-    }
-
-    let current_version = get_installed_chutes_version();
-    let policy = config::VersionPolicy::resolve();
-    // Don't write version.json here
-    // Only cache after confirming no update is needed or after a successful install
-    // Otherwise a failed background download would suppress retries for the TTL window
-    let (latest_release, latest_version) =
-        match fetch_update_plan(inst, update_config, &policy).await {
-            Ok(UpdatePlan::Install { latest, target }) => (latest, target),
-            Ok(UpdatePlan::Skip { .. } | UpdatePlan::Unavailable { .. }) | Err(_) => {
-                return Ok(false);
-            }
-        };
-    // The WinGet package ships only stable releases, whatever channel is configured.
-    let channel = if inst == WINGET {
-        "stable"
-    } else {
-        update_config.channel.as_str()
-    };
-    if !needs_update(
-        &current_version,
-        &latest_version,
-        channel,
-        installer_allows_downgrade(inst),
-    )
-    .unwrap_or(false)
-    {
-        let stable_ptr = try_fetch_stable_pointer().await;
-        write_version_cache(&latest_version, stable_ptr.as_deref()).await;
-        return Ok(false);
-    }
-    if inst == WINGET {
-        eprintln!(
-            "A new version of Chutes Build is available: {current_version} -> {latest_version}"
-        );
-        let target = if has_version_cap(&policy) {
-            crate::winget::Target::Exact(&latest_version)
-        } else {
-            crate::winget::Target::Newest
-        };
-        eprintln!("{}", crate::winget::update_available_note(target));
-        // A WinGet plan reads the stable pointer, so `latest_release` is the uncapped stable version.
-        write_version_cache(&latest_version, Some(latest_release.as_str())).await;
-        return Ok(false);
-    }
-
-    let channel_label = format!(" [{}]", update_config.channel);
-    if auto_update {
-        eprintln!(
-            "A new version of Chutes Build is available: {} -> {}{}",
-            current_version, latest_version, channel_label
-        );
-        if interactive {
-            if let Err(e) = run_update_subcommand(run_mode, trigger).await {
-                eprintln!("Update failed: {}", e);
-            } else if matches!(run_mode, UpdateRunMode::Blocking) {
-                return Ok(true);
-            } else {
-                eprintln!("{}", MSG_AUTO_UPDATE_BACKGROUND);
-                return Ok(false);
-            }
-        } else if let Err(e) = run_update_subcommand(run_mode, trigger).await {
-            eprintln!("Update failed: {}", e);
-        } else if matches!(run_mode, UpdateRunMode::Blocking) {
-            return Ok(true);
-        }
-        return Ok(false);
-    } else {
-        if current_config
-            .cli
-            .dismissed_version
-            .as_deref()
-            .is_some_and(|v| v == latest_version)
-        {
-            return Ok(false);
-        }
-        eprintln!(
-            "A new version of Chutes Build is available: {} -> {}{}",
-            current_version, latest_version, channel_label
-        );
-        if interactive {
-            eprintln!("{}", PROMPT_UPDATE_NOW);
-            let mut line = String::new();
-            if io::stdin().read_line(&mut line).is_ok() {
-                let ans = line.trim().to_ascii_lowercase();
-                if ans.is_empty() || ans == "y" || ans == "yes" {
-                    // Accepting the prompt is consent, whatever the caller was
-                    if let Err(e) =
-                        run_update_subcommand(run_mode, CliUpdateTrigger::UserCommand).await
-                    {
-                        eprintln!("Update failed: {}", e);
-                    } else if matches!(run_mode, UpdateRunMode::Blocking) {
-                        return Ok(true);
-                    } else {
-                        eprintln!("{}", MSG_AUTO_UPDATE_BACKGROUND);
-                        return Ok(false);
-                    }
-                } else if ans == "d" || ans == "dismiss" {
-                    let dismissed = latest_version.clone();
-                    if let Err(e) = config::update_config(|st| {
-                        st.cli.dismissed_version = Some(dismissed);
-                    })
-                    .await
-                    {
-                        tracing::warn!("Failed to save dismissed version: {}", e);
-                    }
-                }
-            }
-        } else {
-            eprintln!("{}", MSG_RUN_UPDATE_MANUAL);
-        }
-    }
-    Ok(false)
-}
-
-/// Launch "chutes-build update" in blocking or non-blocking mode. `NonBlocking` mode returns the spawned child's handle. The
-/// TUI's quit-for-update path `wait()`s on that in-flight download instead of spawning a second downloader. Dropping the
-/// handle does not kill the child (`kill_on_drop` is off), so callers that don't care can ignore it.
-async fn run_update_subcommand(
-    run_mode: UpdateRunMode,
-    trigger: CliUpdateTrigger,
-) -> Result<Option<tokio::process::Child>> {
-    let exe = std::env::current_exe()?;
-    let mut cmd = tokio::process::Command::new(exe);
-    // One trigger representation end to end: the enum crosses the process boundary as --trigger=<value> (FromStr on the other side)
-    cmd.arg("update");
-    cmd.arg(format!("--trigger={}", trigger.as_ref()));
-    // Hand the resolved telemetry mode to the child, which cannot see the remote-settings layer (requirement pins still beat env)
-    // None at the startup spawns: they run before the settings prefetch, when this process knows no more than the child
-    // Waiting would let telemetry delay an update
-    if let Some(mode) = chutes_telemetry::client::current_mode() {
-        cmd.env("CHUTES_BUILD_TELEMETRY_ENABLED", mode.to_string());
-    }
-    match run_mode {
-        UpdateRunMode::Blocking => {
-            // stderr must be null, not piped: `.status()` does not drain pipes, so if the child writes more than the OS pipe buffer
-            // (~16 KB macOS / ~64 KB Linux) to stderr (e.g. download progress bars), the child blocks on the write while the parent
-            // blocks on waitpid — deadlocking both processes. With `panic = "abort"`, the blocked child eventually receives SIGABRT.
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                // inherit, not piped: the TUI is already restored so the parent's stderr fd is a normal terminal inherit lets the
-                // child's diagnostic output reach the user. With piped stderr, `status()` would immediately close the read end. The
-                // child then hits EPIPE and panics, which is SIGABRT (signal 6) under panic=abort
-                .stderr(Stdio::inherit());
-            // No detach: the child must stay in the foreground process group so Ctrl+C cancels it with the parent
-            // The atomic install protocol makes mid-download kills safe
-            let status = cmd.status().await?;
-            if !status.success() {
-                anyhow::bail!("chutes-build update failed with {}", status);
-            }
-            Ok(None)
-        }
-        UpdateRunMode::NonBlocking => {
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            // Detach means a new session (Ctrl+C isolation), not handle abandonment: the child is still ours to wait() on
-            chutes_tools::util::detach_command(&mut cmd);
-            #[allow(clippy::disallowed_methods)] // the caller owns the returned handle
-            let child = cmd.spawn()?;
-            Ok(Some(child))
-        }
-    }
-}
-
-/// Resolve the chutes-build binary path for re-execution after an update. `current_exe()` resolves symlinks via `/proc/self/exe`
-/// (see proc(5)), so it returns the old versioned target after a symlink swap. Prefer `~/.chutes-build/bin/chutes-build` which always
-/// points to the latest version.
-fn resolve_restart_exe() -> Result<std::path::PathBuf> {
-    let canonical = chutes_application();
-    if canonical.exists() {
-        return Ok(canonical);
-    }
-    Ok(std::env::current_exe()?)
-}
-
-/// Restart chutes-build with the original command-line arguments to pick up the update.
-pub fn restart_chutes_build() -> Result<()> {
-    let exe = resolve_restart_exe()?;
-    let mut cmd = Command::new(exe);
-    for arg in std::env::args_os().skip(1) {
-        cmd.arg(arg);
-    }
-    cmd.env_clear();
-    cmd.envs(std::env::vars_os().filter(|(k, _)| k != "CHUTES_BUILD_AUTO_UPDATE"));
-    eprintln!("Restarting Chutes Build...");
-
-    // Use exec on Unix to replace the current process, avoiding stdio issues when the parent exits
-    // On Windows, fall back to spawn and exit
-    #[cfg(unix)]
-    {
-        // Flush output before exec to ensure messages are visible
-        let _ = io::stdout().flush();
-        let _ = io::stderr().flush();
-        let err = cmd.exec();
-        // exec only returns if there was an error
-        anyhow::bail!("Failed to exec: {}", err);
-    }
-
-    #[cfg(not(unix))]
-    {
-        // Flush output before exit to ensure messages are visible
-        let _ = io::stdout().flush();
-        let _ = io::stderr().flush();
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit());
-        #[allow(clippy::disallowed_methods)] // the relaunched CLI replaces this process
-        let _ = cmd.spawn()?;
-        std::process::exit(0);
-    }
-}
-
 pub async fn run_install_script(
     installer: &str,
     target: Option<&str>,
@@ -1021,8 +547,8 @@ pub async fn run_install_script(
 }
 
 /// Every update path converges to the native build instead of perpetuating the translated one. That covers interactive
-/// `chutes-build update`, background `--auto` children, the leader's hourly converge, and forced minimum-version installs.
-/// Without it, a lingering x86_64 process would reinstall x86_64 right over a fresh native install.
+/// `chutes-build update` and any explicit install. Without it, a lingering x86_64 process would reinstall x86_64 right
+/// over a fresh native install.
 pub(crate) fn detect_platform() -> Result<(&'static str, &'static str)> {
     let os = if cfg!(target_os = "macos") {
         "macos"
@@ -1064,8 +590,8 @@ pub(crate) fn release_asset_name(os: &str, arch: &str) -> Option<String> {
 }
 
 /// Age past which a leftover `.tmp` download file or freshly-renamed versioned binary counts as abandoned (crashed or
-/// killed updater). The per-request budget is [`DOWNLOAD_REQUEST_TIMEOUT`] and the leader's check-and-download pass
-/// matches it. So a concurrent updater's in-flight or just-landed file is never deleted out from under it.
+/// killed updater). The per-request budget is [`DOWNLOAD_REQUEST_TIMEOUT`], so a concurrent updater's in-flight or
+/// just-landed file is never deleted out from under it.
 pub(crate) const STALE_TMP_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// Total timeout for a CLI artifact download request (including body).
@@ -2564,7 +2090,7 @@ fn install_npm(target: Option<&str>, channel: &str, npm_registry: Option<&str>) 
 
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        // inherit, not piped; same rationale as run_update_subcommand
+        // inherit, not piped, so the install output reaches the user without a pipe-buffer deadlock
         .stderr(Stdio::inherit());
     chutes_tools::util::detach_std_command(&mut cmd);
     let status = cmd.status()?;
@@ -2732,9 +2258,9 @@ pub async fn run_update(
         );
     }
 
-    // What's on disk wins over this process's compiled-in version. A concurrent or earlier updater (TUI background download,
-    // leader hourly checker) may already have installed the target. In that case there is nothing to download. Gated on the
-    // installer maintaining the managed symlink. For npm a leftover symlink would lie (see `disk_version_for_installer`)
+    // What's on disk wins over this process's compiled-in version. A concurrent or earlier updater may already have
+    // installed the target. In that case there is nothing to download. Gated on the installer maintaining the managed
+    // symlink. For npm a leftover symlink would lie (see `disk_version_for_installer`)
     let effective_current =
         disk_version_for_installer(installer).unwrap_or_else(|| current_version.clone());
 

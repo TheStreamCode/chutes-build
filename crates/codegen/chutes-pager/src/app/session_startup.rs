@@ -793,17 +793,39 @@ async fn most_recent_session_id(
     cwd: &str,
     selection: RecentSessionSelection,
 ) -> anyhow::Result<(String, Option<String>)> {
+    nth_recent_session_id(cwd, selection, 1).await
+}
+/// Resolve the `ordinal`th admitted session (1 = most recent) for cwd.
+async fn nth_recent_session_id(
+    cwd: &str,
+    selection: RecentSessionSelection,
+    ordinal: usize,
+) -> anyhow::Result<(String, Option<String>)> {
     let summaries = chutes_shell::session::persistence::list_summaries(Some(cwd)).await?;
     let first = summaries
         .iter()
-        .find(|summary| selection.admits(summary) && !summary.is_unused_optimistic_husk())
+        .filter(|summary| selection.admits(summary) && !summary.is_unused_optimistic_husk())
+        .nth(ordinal.saturating_sub(1))
         .ok_or_else(|| {
-            anyhow::anyhow!(
-                "No session found for current directory. \
-                 Use 'chutes-build' to start a new session."
-            )
+            if ordinal == 1 {
+                anyhow::anyhow!(
+                    "No session found for current directory. \
+                     Use 'chutes-build' to start a new session."
+                )
+            } else {
+                anyhow::anyhow!("No session found at -{ordinal} for current directory.")
+            }
         })?;
     Ok((first.info.id.to_string(), first.display_title_opt()))
+}
+/// Parse the `-N` form of `--resume`: 1 = most recent session in the current directory.
+fn relative_resume_ordinal(arg: &str) -> Option<usize> {
+    let digits = arg.strip_prefix('-')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let ordinal: usize = digits.parse().ok()?;
+    (ordinal > 0).then_some(ordinal)
 }
 /// `AuthManager` for direct backend calls made outside the agent (pre-ACP `--continue` conversation listing, the GCS restore effect).
 /// Wires the auth-provider refresher before the first `auth()`.
@@ -862,6 +884,48 @@ pub async fn materialize_startup_for_cwd(
     if ctx.chat_mode && matches!(intent, SessionStartupIntent::ForkFrom { .. }) {
         anyhow::bail!("{CHAT_MODE_FORK_CONFLICT}");
     }
+    let intent = match intent {
+        SessionStartupIntent::Resume {
+            session_id: Some(session_id),
+            most_recent_for_cwd,
+        } => {
+            if let Some(ordinal) = relative_resume_ordinal(&session_id) {
+                let (id, _title) =
+                    nth_recent_session_id(cwd, ctx.recent_session_selection, ordinal).await?;
+                SessionStartupIntent::Resume {
+                    session_id: Some(id),
+                    most_recent_for_cwd: false,
+                }
+            } else {
+                SessionStartupIntent::Resume {
+                    session_id: Some(session_id),
+                    most_recent_for_cwd,
+                }
+            }
+        }
+        SessionStartupIntent::ForkFrom {
+            source_session_id: Some(session_id),
+            most_recent_for_cwd,
+            new_session_id,
+        } => {
+            if let Some(ordinal) = relative_resume_ordinal(&session_id) {
+                let (id, _title) =
+                    nth_recent_session_id(cwd, ctx.recent_session_selection, ordinal).await?;
+                SessionStartupIntent::ForkFrom {
+                    source_session_id: Some(id),
+                    most_recent_for_cwd: false,
+                    new_session_id,
+                }
+            } else {
+                SessionStartupIntent::ForkFrom {
+                    source_session_id: Some(session_id),
+                    most_recent_for_cwd,
+                    new_session_id,
+                }
+            }
+        }
+        other => other,
+    };
     match intent {
         SessionStartupIntent::NewAuto => Ok(MaterializedStartup::NewAuto),
         SessionStartupIntent::NewWithId { session_id } => {
@@ -1510,6 +1574,28 @@ mod tests {
                 .unwrap(),
             SessionStartupIntent::Resume {
                 session_id: Some("abc".into()),
+                most_recent_for_cwd: false,
+            }
+        );
+    }
+    #[test]
+    fn relative_resume_ordinal_parses_only_positive_counts() {
+        assert_eq!(relative_resume_ordinal("-1"), Some(1));
+        assert_eq!(relative_resume_ordinal("-12"), Some(12));
+        assert_eq!(relative_resume_ordinal("-0"), None);
+        assert_eq!(relative_resume_ordinal("-"), None);
+        assert_eq!(relative_resume_ordinal("--1"), None);
+        assert_eq!(relative_resume_ordinal("-1x"), None);
+        assert_eq!(relative_resume_ordinal("abc"), None);
+    }
+    #[test]
+    fn intent_resume_negative_count_reaches_materialization() {
+        assert_eq!(
+            parse(&["chutes-build", "--resume=-2"])
+                .session_startup_intent()
+                .unwrap(),
+            SessionStartupIntent::Resume {
+                session_id: Some("-2".into()),
                 most_recent_for_cwd: false,
             }
         );
@@ -2371,6 +2457,69 @@ mod tests {
         }
         async fn resume(arg: &str, cwd: &str) -> anyhow::Result<MaterializedStartup> {
             resume_with(arg, cwd, RecentSessionSelection::Interactive).await
+        }
+        #[serial_test::serial(CHUTES_BUILD_HOME)]
+        #[tokio::test]
+        async fn relative_resume_selects_the_nth_recent_session() {
+            let mut fx = ChutesHomeFixture::new();
+            let cwd_str = fx.cwd_str();
+            let older = uuid::Uuid::new_v4().to_string();
+            let newer = uuid::Uuid::new_v4().to_string();
+            fx.write_summary(
+                &cwd_str,
+                &older,
+                serde_json::json!({ "updated_at": "2026-07-01T00:00:00Z" }),
+            );
+            fx.write_summary(
+                &cwd_str,
+                &newer,
+                serde_json::json!({ "updated_at": "2026-07-02T00:00:00Z" }),
+            );
+            for (arg, expected) in [("-1", &newer), ("-2", &older)] {
+                match resume(arg, &cwd_str).await.unwrap() {
+                    MaterializedStartup::Resume { session_id, .. } => {
+                        assert_eq!(&session_id, expected, "{arg}");
+                    }
+                    other => panic!("expected Resume for {arg}, got {other:?}"),
+                }
+            }
+            let error = resume("-3", &cwd_str).await.unwrap_err();
+            assert!(error.to_string().contains("No session found at -3"));
+        }
+        #[serial_test::serial(CHUTES_BUILD_HOME)]
+        #[tokio::test]
+        async fn relative_resume_selects_the_parent_when_forking() {
+            let mut fx = ChutesHomeFixture::new();
+            let cwd_str = fx.cwd_str();
+            let older = uuid::Uuid::new_v4().to_string();
+            let newer = uuid::Uuid::new_v4().to_string();
+            fx.write_summary(
+                &cwd_str,
+                &older,
+                serde_json::json!({ "updated_at": "2026-07-01T00:00:00Z" }),
+            );
+            fx.write_summary(
+                &cwd_str,
+                &newer,
+                serde_json::json!({ "updated_at": "2026-07-02T00:00:00Z" }),
+            );
+            let out = materialize_startup_for_cwd(
+                local_ctx(),
+                SessionStartupIntent::ForkFrom {
+                    source_session_id: Some("-2".into()),
+                    most_recent_for_cwd: false,
+                    new_session_id: None,
+                },
+                &cwd_str,
+            )
+            .await
+            .unwrap();
+            match out {
+                MaterializedStartup::Fork {
+                    parent_session_id, ..
+                } => assert_eq!(parent_session_id, older),
+                other => panic!("expected Fork, got {other:?}"),
+            }
         }
         #[serial_test::serial(CHUTES_BUILD_HOME)]
         #[tokio::test]

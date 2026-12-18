@@ -1779,9 +1779,8 @@ impl ToolHarness {
         Ok(event_rx)
     }
 
-    /// Ask the hub to deliver hub-produced kinds (for example
-    /// [`chutes_tool_protocol::HUB_KIND_BOT_AGENT_TURN_COMPLETED`]) on this
-    /// connection. Auto-subscribe does not include those kinds.
+    /// Ask the hub to deliver hub-produced kinds on this connection.
+    /// Auto-subscribe does not include those kinds.
     ///
     /// Call after [`Self::subscribe_notifications`] so the local inbox
     /// is already registered. Best-effort. No replay.

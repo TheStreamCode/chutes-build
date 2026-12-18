@@ -1,5 +1,5 @@
 //! This module re-exports the MCP server config types from `chutes-config`.
-//! It also holds `RelaySyncConfig`.
+//! It also holds the deprecated `RelaySyncConfig`.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,8 @@ pub use chutes_config::{
     McpSetupFieldType, McpSetupOption, McpSetupResolution,
 };
 
-/// Configuration for relay session sharing, set in config.toml under the `[relay]` section.
+/// Deprecated configuration for relay session sharing (`[relay]` in config.toml).
+/// Session relay sync was removed; no runtime code reads this type.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RelaySyncConfig {
     pub enabled: Option<bool>,

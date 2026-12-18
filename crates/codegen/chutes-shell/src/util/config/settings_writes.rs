@@ -502,7 +502,7 @@ pub async fn set_show_tips(value: bool) -> Result<()> {
 }
 
 /// Persist `[cli].auto_update` via `update_config`.
-/// Restart-required: auto-update check fires once on startup.
+/// Compatibility setting: automatic update checks were removed, so this only persists the value.
 pub async fn set_auto_update(value: bool) -> Result<()> {
     update_config(|cfg| cfg.cli.auto_update = Some(value)).await
 }

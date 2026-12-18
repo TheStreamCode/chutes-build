@@ -92,9 +92,7 @@ struct SessionRenameRequest {
     reset_to_auto: bool,
 }
 
-/// Handles renaming a session. Relay-registered sessions (sidebar titles): the relay REST endpoint remains the sole title authority.
-/// This ACP method does not write through `relay_sync`; a rename that never reaches the relay reverts on the next sidebar refetch. Clients that own a relay lane must rename through the relay REST endpoint.
-/// Unpin (`resetToAuto`) has the same gap and cannot clear a relay sidebar title (the relay REST API can only set a title).
+/// Handles renaming a session. The rename is local to this machine: this ACP method does not write through a remote session store.
 async fn handle_session_rename(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {
     let req: SessionRenameRequest = parse_params(args)?;
     if req.reset_to_auto && req.kind == SessionKind::Chat {

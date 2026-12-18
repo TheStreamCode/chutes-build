@@ -334,15 +334,6 @@ pub fn init_tracing() -> TracingHandle {
         .with_target(true)
         .with_ansi(true)
         .with_writer(make_writer);
-    let otel_layer = chutes_telemetry::otel_layer::build_otel_layer(
-        chutes_telemetry::otel_layer::OtelClientInfo {
-            client_name: "chutes-pager",
-            client_version: chutes_version::VERSION,
-            service_version: chutes_version::full_version(),
-            app_entrypoint: "tui",
-        },
-        chutes_shell::agent::init::build_default_otel_layer_config(),
-    );
     let instrumentation_layer = chutes_telemetry::instrumentation::layer();
     let sampling_log_layer = chutes_telemetry::sampling_log::layer();
     let hooks_log_layer = chutes_telemetry::hooks_log::layer();
@@ -351,8 +342,7 @@ pub fn init_tracing() -> TracingHandle {
         .with(instrumentation_layer)
         .with(sampling_log_layer)
         .with(chutes_telemetry::span_profile::layer("tui"))
-        .with(hooks_log_layer)
-        .with(otel_layer);
+        .with(hooks_log_layer);
     chutes_telemetry::debug_log::install_firehose(registry, "tui");
     chutes_telemetry::external::init(chutes_shell::agent::config::resolve_external_otel_config(
         chutes_telemetry::external::config::ExternalClientInfo {

@@ -1,44 +1,23 @@
-//! Opt-in, content-redacted **external OTEL** telemetry stream.
+//! Disabled external OTEL compatibility surface.
 //!
-//! Enterprise customers point the Chutes Build CLI at *their own* OpenTelemetry collector through the standard `OTEL_*` env vars.
-//! `CHUTES_BUILD_EXTERNAL_OTEL` is the master switch.
-//! The stream is independent of ZDR: it ships only to the customer's collector
-//! under an explicit double opt-in. Default content-free (~6 counters and ~17
-//! log-record events); `user.email` is identity, not a content gate.
-//! Events fan out from the same typed call sites that emit the product events
-//! ([`crate::session_ctx::log_event`]).
+//! Chutes Build never phones home. The external OTEL exporter, OTLP transports,
+//! metric instruments, wire schema, and export-time redaction were removed.
+//! The public entry points remain as no-ops so existing call sites compile
+//! without restoring any network path or exporter dependency.
 //!
-//! Structural invariants (enforced by construction and tests):
-//! - The providers here are **never** registered with `opentelemetry::global`; the internal tracer provider owns the global slot.
-//!   Everything goes through the [`EXTERNAL`] registry handle.
-//! - The exporters carry **only** customer headers/metadata from `OTEL_EXPORTER_OTLP_HEADERS`.
-//!   This module has no dependency on `AuthCredentialProvider` and no code path that can attach internal auth headers.
-//! - Default **off**: with `CHUTES_BUILD_EXTERNAL_OTEL` unset (or no exporter selected) nothing is constructed; zero allocation, zero threads, zero sockets.
-//! - Independent of `TelemetryMode`, GCS trace upload, and the user-confirmed data-collection and data-retention opt-outs.
-//!   Those govern first-party-side retention; this stream ships only to the customer's own collector under the customer's own explicit double opt-in.
-//!
-//! This module is the second authoritative privacy boundary in this crate (alongside `otel_layer::redact`).
+//! `init` is a no-op, `is_active()` is always `false`, `emit` does nothing,
+//! and `export_health()` has no stream to report on. Configuration resolution
+//! and truncation helpers stay available because callers still share those
+//! pure helpers.
 
 pub mod config;
-mod emit;
-pub(crate) mod metrics;
-pub(crate) mod providers;
-mod redact;
-pub mod schema;
 pub mod truncate;
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use opentelemetry::logs::LoggerProvider as _;
-use opentelemetry::metrics::MeterProvider as _;
-use opentelemetry_sdk::logs::{SdkLogger, SdkLoggerProvider};
-use opentelemetry_sdk::metrics::SdkMeterProvider;
-
 pub use config::{ContentGates, ExternalOtelConfig, ExternalOtelFileConfig};
-
-static EXTERNAL: OnceLock<Option<Arc<ExternalTelemetry>>> = OnceLock::new();
 
 /// Identity *attributes* (plain id strings, never tokens).
 /// Derived from a `CredentialSnapshot` at the telemetry-client init sites; updated post-auth and on logout.
@@ -79,34 +58,8 @@ pub struct ExternalOtelRemotePolicy {
     pub lock_content_gates: bool,
 }
 
-/// The handle owning both providers.
-/// Never global; reached only through the [`EXTERNAL`] registry.
-pub struct ExternalTelemetry {
-    logger_provider: Option<SdkLoggerProvider>,
-    meter_provider: Option<SdkMeterProvider>,
-    logger: Option<SdkLogger>,
-    instruments: Option<metrics::Instruments>,
-    /// Emission gate; cleared by the remote force-disable.
-    /// The single authority for "emitting right now".
-    active: AtomicBool,
-    /// Content gates; may only TIGHTEN post-init.
-    gates: redact::SharedGates,
-    identity: parking_lot::RwLock<IdentityAttrs>,
-    /// `event.sequence` (monotonic, per-process).
-    sequence: AtomicU64,
-    shutdown_once: std::sync::Once,
-    include_session_id_on_metrics: bool,
-    include_version_on_metrics: bool,
-    app_version: String,
-    health: Arc<redact::ExportHealth>,
-    /// True when any signal was configured with a client cert/key pair.
-    mtls_identity_configured: bool,
-    /// Init summary for the adoption meta-event (emitted once, post-auth).
-    configured_meta: ConfiguredMeta,
-    meta_event_once: std::sync::Once,
-}
-
 /// Snapshot of external-stream export-health counters.
+/// Kept for API compatibility; a disabled stream never reports a snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ExportHealthSnapshot {
     pub records_dropped: u64,
@@ -115,137 +68,11 @@ pub struct ExportHealthSnapshot {
     pub export_successes: u64,
 }
 
-#[derive(Debug, Clone)]
-struct ConfiguredMeta {
-    metrics_exporter: &'static str,
-    logs_exporter: &'static str,
-    logs_endpoint_origin: String,
-    metrics_endpoint_origin: String,
-    protocol: String,
-    prompts_gate: bool,
-    details_gate: bool,
-    assistant_gate: bool,
-    content_gate: bool,
-    source: &'static str,
-}
-
-fn exporter_label(sel: config::ExporterSelection) -> &'static str {
-    match sel {
-        config::ExporterSelection::None => "none",
-        config::ExporterSelection::Otlp => "otlp",
-        config::ExporterSelection::Console => "console",
-    }
-}
-
-impl ExternalTelemetry {
-    pub(crate) fn next_sequence(&self) -> u64 {
-        self.sequence.fetch_add(1, Ordering::Relaxed)
-    }
-}
-
 /// **DEADENED in Chutes Build**: `init` is a no-op, `is_active()` is always
 /// `false`, and no OTLP exporter is ever constructed. No data can leave the
 /// process via this path regardless of any environment variable or setting.
 pub fn init(_cfg: Option<ExternalOtelConfig>) {
-    // Compile-time deadening: Chutes Build does not phone home.
-}
-
-fn build_handle(cfg: ExternalOtelConfig) -> Option<Arc<ExternalTelemetry>> {
-    // If the internal firehose resolved its endpoint/headers from `OTEL_EXPORTER_OTLP_*` (the deprecated fallback), refuse to activate
-    // This check, in code rather than release discipline, keeps the same events from going out twice
-    if cfg.internal_pipeline_consumed_otel_vars {
-        tracing::warn!(
-            "external otel: refusing to activate — the internal trace pipeline consumed \
-             OTEL_EXPORTER_OTLP_* (deprecated fallback). Migrate internal repointing to \
-             CHUTES_BUILD_INTERNAL_OTLP_* to use the external stream."
-        );
-        return None;
-    }
-
-    let gates: redact::SharedGates = Arc::new(parking_lot::RwLock::new(cfg.gates));
-    let health = Arc::new(redact::ExportHealth::default());
-    let built = match providers::build(&cfg, gates.clone(), health.clone()) {
-        Ok(built) => built,
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                "external otel: exporter construction failed; stream disabled"
-            );
-            return None;
-        }
-    };
-    if built.logger_provider.is_none() && built.meter_provider.is_none() {
-        return None;
-    }
-
-    let logger = built
-        .logger_provider
-        .as_ref()
-        .map(|p| p.logger(schema::SCOPE_NAME));
-    let instruments = built
-        .meter_provider
-        .as_ref()
-        .map(|p| metrics::Instruments::new(&p.meter(schema::SCOPE_NAME)));
-
-    let configured_meta = ConfiguredMeta {
-        metrics_exporter: exporter_label(cfg.metrics_exporter),
-        logs_exporter: exporter_label(cfg.logs_exporter),
-        logs_endpoint_origin: crate::redact_common::url_origin(&cfg.logs_endpoint).into_owned(),
-        metrics_endpoint_origin: crate::redact_common::url_origin(&cfg.metrics_endpoint)
-            .into_owned(),
-        protocol: if cfg.logs_transport == cfg.metrics_transport {
-            cfg.logs_transport.as_protocol_str().to_string()
-        } else {
-            format!(
-                "logs={},metrics={}",
-                cfg.logs_transport.as_protocol_str(),
-                cfg.metrics_transport.as_protocol_str()
-            )
-        },
-        prompts_gate: cfg.gates.log_user_prompts,
-        details_gate: cfg.gates.log_tool_details,
-        assistant_gate: cfg.gates.log_assistant_responses,
-        content_gate: cfg.gates.log_tool_content,
-        source: cfg.enabled_source,
-    };
-
-    let mtls_identity_configured = cfg.logs_client_certificate.is_some()
-        || cfg.logs_client_key.is_some()
-        || cfg.metrics_client_certificate.is_some()
-        || cfg.metrics_client_key.is_some();
-
-    tracing::debug!(
-        metrics_exporter = configured_meta.metrics_exporter,
-        logs_exporter = configured_meta.logs_exporter,
-        "external otel: stream active"
-    );
-
-    Some(Arc::new(ExternalTelemetry {
-        logger_provider: built.logger_provider,
-        meter_provider: built.meter_provider,
-        logger,
-        instruments,
-        active: AtomicBool::new(true),
-        gates,
-        identity: parking_lot::RwLock::new(IdentityAttrs::default()),
-        sequence: AtomicU64::new(0),
-        shutdown_once: std::sync::Once::new(),
-        include_session_id_on_metrics: cfg.include_session_id_on_metrics,
-        include_version_on_metrics: cfg.include_version_on_metrics,
-        app_version: cfg.client.client_version.clone(),
-        health,
-        mtls_identity_configured,
-        configured_meta,
-        meta_event_once: std::sync::Once::new(),
-    }))
-}
-
-fn handle() -> Option<Arc<ExternalTelemetry>> {
-    EXTERNAL.get().and_then(|opt| opt.clone())
-}
-
-fn active_handle() -> Option<Arc<ExternalTelemetry>> {
-    handle().filter(|ext| ext.active.load(Ordering::Relaxed))
+    // Chutes Build does not phone home.
 }
 
 /// Defaults open; the leader closes it before init and re-opens it when settings resolve. The window-expiry open has no
@@ -331,251 +158,132 @@ pub fn is_active() -> bool {
 /// Map and emit one typed telemetry event. **No-op in Chutes Build** —
 /// the external stream is compile-time deadened (see [`init`]).
 pub fn emit<T: crate::events::TelemetryEvent>(_data: &T) {
-    // Deadened: no external emission.
+    // No external emission.
 }
 
 /// Update identity attrs when auth completes (called alongside the telemetry-client init sites).
-/// Also emits the one-shot internal adoption meta-event, post-auth, when the product events client is live.
-pub fn set_identity(attrs: IdentityAttrs) {
-    let Some(ext) = handle() else {
-        return;
-    };
-    set_identity_on(&ext, attrs);
-}
-
-pub(crate) fn set_identity_on(ext: &ExternalTelemetry, attrs: IdentityAttrs) {
-    *ext.identity.write() = attrs;
-    ext.meta_event_once.call_once(|| {
-        let meta = &ext.configured_meta;
-        crate::session_ctx::log_session_event(crate::events::ExternalOtelConfigured {
-            metrics_exporter: meta.metrics_exporter.to_owned(),
-            logs_exporter: meta.logs_exporter.to_owned(),
-            protocol: meta.protocol.to_owned(),
-            logs_endpoint_origin: meta.logs_endpoint_origin.clone(),
-            metrics_endpoint_origin: meta.metrics_endpoint_origin.clone(),
-            prompts_gate: meta.prompts_gate,
-            details_gate: meta.details_gate,
-            assistant_gate: meta.assistant_gate,
-            content_gate: meta.content_gate,
-            source: meta.source.to_owned(),
-        });
-    });
+pub fn set_identity(_attrs: IdentityAttrs) {
+    // No external stream to update.
 }
 
 /// Apply remote policy when `RemoteSettings` arrive (post-auth, alongside [`set_identity`]).
-/// **TIGHTEN-ONLY**: may clear `active` (remote-policy force-disable, flushes then drops subsequent emissions) and may force content gates off.
-/// It can never enable a stream that env/config left off, and never loosens gates mid-run.
-pub fn apply_remote_policy(policy: ExternalOtelRemotePolicy) {
-    let Some(ext) = handle() else {
-        return;
-    };
-    apply_remote_policy_on(&ext, policy);
-}
-
-pub(crate) fn apply_remote_policy_on(ext: &ExternalTelemetry, policy: ExternalOtelRemotePolicy) {
-    if policy.lock_content_gates {
-        let mut gates = ext.gates.write();
-        if gates.log_user_prompts
-            || gates.log_tool_details
-            || gates.log_assistant_responses
-            || gates.log_tool_content
-        {
-            *gates = ContentGates::default();
-            drop(gates);
-            crate::session_ctx::log_session_event(crate::events::ExternalOtelRemotePolicyApplied {
-                action: "gates_locked".to_owned(),
-            });
-        }
-    }
-    if policy.force_disable && ext.active.swap(false, Ordering::Relaxed) {
-        flush_on(ext);
-        crate::session_ctx::log_session_event(crate::events::ExternalOtelRemotePolicyApplied {
-            action: "force_disable".to_owned(),
-        });
-        tracing::debug!("external otel: force-disabled by remote policy");
-    }
+pub fn apply_remote_policy(_policy: ExternalOtelRemotePolicy) {
+    // No external stream to tighten.
 }
 
 /// Flush both providers.
-/// On the logout path this runs *before* credentials are cleared, so post-logout records cannot carry the prior user's ids.
-/// Follow with [`set_identity`] carrying the new/empty identity.
+/// No-op: the external stream is compile-time deadened.
 pub fn flush() {
-    let Some(ext) = handle() else {
-        return;
-    };
-    flush_on(&ext);
-}
-
-pub(crate) fn flush_on(ext: &ExternalTelemetry) {
-    if let Some(p) = ext.logger_provider.as_ref()
-        && let Err(e) = p.force_flush()
-    {
-        tracing::debug!(error = %e, "external otel: logger flush failed");
-    }
-    if let Some(p) = ext.meter_provider.as_ref()
-        && let Err(e) = p.force_flush()
-    {
-        tracing::debug!(error = %e, "external otel: meter flush failed");
-    }
+    // No exporter to flush.
 }
 
 /// **No-op in Chutes Build** — the external stream is compile-time deadened.
 pub fn shutdown() {
-    // Deadened: no exporter to flush.
-}
-
-/// Best-effort export-health meta-event on the product-events stream; never exported externally (avoid feedback loops).
-/// Emitting needs a Tokio runtime (`emit_event` spawns); skip silently when exiting without one.
-fn emit_export_health(ext: &ExternalTelemetry) {
-    let health = &ext.health;
-    let snapshot = crate::events::ExternalOtelExportHealth {
-        records_dropped: health.records_dropped.load(Ordering::Relaxed),
-        metric_exports_dropped: health.metric_exports_dropped.load(Ordering::Relaxed),
-        export_failures: health.export_failures.load(Ordering::Relaxed),
-        export_successes: health.export_successes.load(Ordering::Relaxed),
-    };
-    tracing::debug!(
-        records_dropped = snapshot.records_dropped,
-        metric_exports_dropped = snapshot.metric_exports_dropped,
-        export_failures = snapshot.export_failures,
-        export_successes = snapshot.export_successes,
-        "external otel: export health"
-    );
-    // An mTLS misconfig (expired/wrong CA client cert) otherwise looks like a clean exit with an empty collector
-    // Warn once on shutdown when every export attempt failed
-    if ext.mtls_identity_configured
-        && snapshot.export_failures > 0
-        && snapshot.export_successes == 0
-    {
-        let last_error = health
-            .last_export_error
-            .lock()
-            .clone()
-            .map(|e| crate::redact_common::redact_urls_in_text(&e))
-            .unwrap_or_else(|| "unknown".into());
-        tracing::warn!(
-            logs_endpoint_origin = %ext.configured_meta.logs_endpoint_origin,
-            metrics_endpoint_origin = %ext.configured_meta.metrics_endpoint_origin,
-            export_failures = snapshot.export_failures,
-            last_error = %last_error,
-            "external otel: mTLS identity configured but every export failed"
-        );
-    }
-    if tokio::runtime::Handle::try_current().is_ok() {
-        crate::session_ctx::log_session_event(snapshot);
-    }
+    // No exporter to flush.
 }
 
 /// Snapshot of export-health counters for the active external stream.
 /// `None` when the stream was never activated.
 pub fn export_health() -> Option<ExportHealthSnapshot> {
-    handle().map(|ext| ExportHealthSnapshot {
-        records_dropped: ext.health.records_dropped.load(Ordering::Relaxed),
-        metric_exports_dropped: ext.health.metric_exports_dropped.load(Ordering::Relaxed),
-        export_failures: ext.health.export_failures.load(Ordering::Relaxed),
-        export_successes: ext.health.export_successes.load(Ordering::Relaxed),
-    })
+    None
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    //! Build an [`ExternalTelemetry`] over in-memory exporters so unit tests can assert exactly what would reach the wire (post-validator).
-
+mod tests {
     use super::*;
-    use opentelemetry_sdk::logs::InMemoryLogExporter;
-    use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader};
 
-    pub(crate) struct TestStream {
-        pub ext: ExternalTelemetry,
-        pub logs: InMemoryLogExporter,
-        pub metrics: InMemoryMetricExporter,
+    /// All tests that mutate `SETTINGS_RESOLVED` must hold this lock.
+    static GATE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn external_stream_stays_deadened_at_compile_time() {
+        // Chutes Build never phones home: init is a no-op even with a config,
+        // is_active is always false, and emit/shutdown do nothing. If a future
+        // sync re-enables this path, this test must fail loudly.
+        init(None);
+        assert!(!is_active());
+        shutdown();
+        assert!(!is_active());
+        assert!(export_health().is_none());
     }
 
-    pub(crate) fn build(gates: ContentGates) -> TestStream {
-        let shared_gates: redact::SharedGates = Arc::new(parking_lot::RwLock::new(gates));
-        let health = Arc::new(redact::ExportHealth::default());
-        let logs = InMemoryLogExporter::default();
-        let metrics = InMemoryMetricExporter::default();
-
-        let logger_provider = SdkLoggerProvider::builder()
-            .with_simple_exporter(redact::RedactingLogExporter::new(
-                logs.clone(),
-                shared_gates.clone(),
-                health.clone(),
-            ))
-            .build();
-        let meter_provider = SdkMeterProvider::builder()
-            .with_reader(
-                PeriodicReader::builder(redact::ValidatingMetricExporter::new(
-                    metrics.clone(),
-                    health.clone(),
-                ))
-                .build(),
-            )
-            .build();
-
-        let logger = logger_provider.logger(schema::SCOPE_NAME);
-        let instruments = metrics::Instruments::new(&meter_provider.meter(schema::SCOPE_NAME));
-
-        let ext = ExternalTelemetry {
-            logger_provider: Some(logger_provider),
-            meter_provider: Some(meter_provider),
-            logger: Some(logger),
-            instruments: Some(instruments),
-            active: AtomicBool::new(true),
-            gates: shared_gates,
-            identity: parking_lot::RwLock::new(IdentityAttrs::default()),
-            sequence: AtomicU64::new(0),
-            shutdown_once: std::sync::Once::new(),
-            include_session_id_on_metrics: true,
-            include_version_on_metrics: false,
-            app_version: String::new(),
-            health,
-            mtls_identity_configured: false,
-            configured_meta: ConfiguredMeta {
-                metrics_exporter: "test",
-                logs_exporter: "test",
-                logs_endpoint_origin: String::new(),
-                metrics_endpoint_origin: String::new(),
-                protocol: "test".into(),
-                prompts_gate: gates.log_user_prompts,
-                details_gate: gates.log_tool_details,
-                assistant_gate: gates.log_assistant_responses,
-                content_gate: gates.log_tool_content,
-                source: "env",
-            },
-            meta_event_once: std::sync::Once::new(),
-        };
-        TestStream { ext, logs, metrics }
+    #[test]
+    fn from_snapshot_copies_user_id_without_email() {
+        let attrs = IdentityAttrs::from_snapshot(&chutes_auth::CredentialSnapshot {
+            user_id: Some("api-key-principal".into()),
+            api_key_id: Some("hashed-key".into()),
+            ..Default::default()
+        });
+        assert_eq!(attrs.user_id.as_deref(), Some("api-key-principal"));
+        assert_eq!(attrs.email, None, "email is never taken from the snapshot");
     }
 
-    pub(crate) fn emit_into(stream: &TestStream, record: schema::ExternalRecord) {
-        emit::emit_record(&stream.ext, record);
-        stream
-            .ext
-            .logger_provider
-            .as_ref()
-            .expect("test logger provider")
-            .force_flush()
-            .expect("flush logs");
-        stream
-            .ext
-            .meter_provider
-            .as_ref()
-            .expect("test meter provider")
-            .force_flush()
-            .expect("flush metrics");
-    }
+    #[test]
+    fn settings_gate_suppresses_until_resolved() {
+        let _serial = GATE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
-    pub(crate) fn emit_event_into<T: crate::events::TelemetryEvent>(
-        stream: &TestStream,
-        event: &T,
-    ) {
-        if let Some(record) = event.external_record() {
-            emit_into(stream, record);
+        struct RestoreGate;
+        impl Drop for RestoreGate {
+            fn drop(&mut self) {
+                mark_external_otel_settings_resolved();
+            }
         }
+        let _restore = RestoreGate;
+
+        // Baseline: default open.
+        mark_external_otel_settings_resolved();
+        assert!(is_settings_gate_open(), "gate defaults open");
+
+        // Leader closes it at the start of its auth/network phase.
+        suppress_external_otel_until_settings();
+        assert!(
+            !is_settings_gate_open(),
+            "gate must be closed until settings resolve"
+        );
+        assert!(
+            !is_active(),
+            "is_active must be false while the settings gate is closed"
+        );
+
+        // The settings response arrives (policy evaluated); the gate reopens
+        mark_external_otel_settings_resolved();
+        assert!(
+            is_settings_gate_open(),
+            "gate must reopen after settings are resolved"
+        );
+    }
+
+    #[test]
+    fn settings_gate_opens_when_the_bounded_window_expires() {
+        let _serial = GATE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        struct RestoreGate(Duration);
+        impl Drop for RestoreGate {
+            fn drop(&mut self) {
+                set_settings_gate_max_wait(self.0);
+                mark_external_otel_settings_resolved();
+            }
+        }
+        let _restore = RestoreGate(settings_gate_max_wait());
+
+        set_settings_gate_max_wait(Duration::from_secs(600));
+        suppress_external_otel_until_settings();
+        assert!(
+            !is_settings_gate_open(),
+            "inside the window the gate stays fail-closed"
+        );
+
+        set_settings_gate_max_wait(Duration::ZERO);
+        assert!(
+            is_settings_gate_open(),
+            "an expired window must resolve the gate open onto local policy"
+        );
+
+        set_settings_gate_max_wait(Duration::from_secs(600));
+        suppress_external_otel_until_settings();
+        assert!(
+            !is_settings_gate_open(),
+            "re-closing must restart the window, not stay open"
+        );
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -16,8 +16,7 @@ name = "chutes-build"
 path = "src/main.rs"
 
 [dependencies]
-# The compile-time product kill switches. This binary owns the decision to check
-# for updates at all, so it is where `AUTOMATIC_SELF_UPDATE` has to be read.
+# Compile-time product policy (API key store, routing pools, product capabilities).
 chutes-build-core = { path = "../../chutes-build-core" }
 # The pager library (all application logic + the public API main.rs drives).
 chutes-pager = { path = "../chutes-pager", default-features = false }

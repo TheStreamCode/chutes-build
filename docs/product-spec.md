@@ -54,15 +54,10 @@ identity, and MUST stay invisible in normal use. Three classes are allowed:
   (`grok.managed_policy.v1`, `grok.managed_identity.v1`,
   `x-grok-managed-config-nonce`) accepted from older deployments.
 
-Anything outside those classes is a release-blocking bug. The external OTLP
-taxonomy is `chutes_build.*` under scope `ai.chutes.build`; the internal-only
-plan and credit-limit upsell events (`PlanUpsell*`, `CreditLimitUpsell*`) have no
-external mapping and MUST NOT gain one.
-
-The checked-in Kotlin and Swift bot-relay clients under
-`crates/common/chutes-tool-protocol/generated/` are upstream-generated artifacts,
-not shipped in the binary and not part of the product's identity; regenerate them
-with the external protocol codegen before using them against the Chutes wire.
+Anything outside those classes is a release-blocking bug. Product telemetry is
+withheld by §2.2 and the external OTLP export layer has been removed from the
+build. The internal-only plan and credit-limit upsell events (`PlanUpsell*`,
+`CreditLimitUpsell*`) MUST NOT gain an external mapping.
 
 1.6. Legal, upsell, and key links MUST be live Chutes pages:
 `https://chutes.ai/terms`, `https://chutes.ai/privacy`,
@@ -248,8 +243,8 @@ Any behavior change MUST, in one commit:
 - `auth_provider_command`, `CHUTES_BUILD_OAUTH2_CLIENT_ID`, enterprise OIDC
   config keys: parsed but never honored while §2.2 holds.
 - Plan- and credit-limit-upsell telemetry (`PlanUpsell*`,
-  `CreditLimitUpsell*`): internal firehose only, no external OTLP mapping;
-  the internal pipeline itself is inert unless a build-time URL is baked (§1.5).
+  `CreditLimitUpsell*`): retained internal event structs only; the export
+  layer is removed and they MUST NOT gain an external mapping.
 - `FIRST_PARTY_FAMILY == "xai"` subagent-model classification: inert on
   Chutes (fails open to Selectable); do not retune without knowing the
   server's `modelFamily` values.
@@ -309,7 +304,6 @@ These went away with the rebrand; do not revive them without a spec change:
 | 4.4 account CLI | `chutes-pager` `account_cmd::tests::*` |
 | 4.4 account TUI | `chutes-pager` `show_account_schedules_direct_fetch`, `account_complete_renders_dashboard_text`, `account_failed_renders_honest_error`, `account_dispatches_show_account` |
 | 4.5 inference speed | `chutes-pager` `turn_completed_message`, `status_blocks` `session_usage_block_*` + snapshots |
-| 1.5 OTLP taxonomy | `chutes-telemetry` `external::tests::*` + `external_otlp*` e2e (scope `ai.chutes.build`, `chutes_build.*` events) |
 | 1.6 legal links | `chutes-pager` privacy-banner/banner-URL tests pin `chutes.ai/terms` + `chutes.ai/privacy`; billing upsell pins `_s=usage` |
 | 2.3/2.4 key entry | `chutes-pager` `api_key_entry::*`, `api_key_accepted::*`, `api_key_rejected::*`, `welcome_entry::*`, `welcome_pending::*`, `dispatch::tests::auth::*`, `api_key_entry_auth_complete_finishes_and_resets_entry_flags`, `api_key_entry_auth_failed_rolls_back_to_pending`; `chutes-shell` `set_api_key_is_memory_only_without_account_login` |
 | 4.6 media routing | `chutes-tools-api` `imagine_instruction_carries_prompt_verbatim`, `imagine_video_instruction_carries_prompt_and_workflow`; `chutes-pager` `requires_generate_media_tool` ×2; `chutes-agent` `legacy_imagine_tools_are_not_advertised`; `chutes-tools` `generate_media_takes_image_budget_by_name` |

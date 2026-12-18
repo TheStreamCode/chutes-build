@@ -803,19 +803,6 @@ Communication happens via JSON-RPC over stdin/stdout. This mode is used by:
 | `--always-approve`    | Start in always-approve mode (auto-approve all tool executions without confirmation) |
 | `--reauth`            | Force re-authentication flow                                                        |
 
-<details>
-<summary><strong>Advanced: WebSocket Relay</strong></summary>
-
-To expose the agent over the internet (instead of local network), run a WebSocket relay server and have the agent connect to it:
-
-```bash
-chutes-build agent headless --ws-url wss://your-relay.example.com/ws
-```
-
-The agent connects OUT to your relay, and your web clients connect to the same relay. Useful for building web UIs where browsers can't spawn local processes.
-
-</details>
-
 ---
 
 ## SSH Passthrough (`chutes-build ssh`)

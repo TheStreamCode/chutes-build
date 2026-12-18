@@ -298,13 +298,11 @@ pub struct AgentArgs {
     /// Start a new agent even when config enables leader mode.
     #[arg(long, conflicts_with = "leader")]
     pub no_leader: bool,
-    #[command(flatten)]
-    pub headless: HeadlessArgs,
     /// Override the CLI chat proxy base URL.
     #[arg(long = "cli-chat-proxy-base-url")]
     pub cli_chat_proxy_base_url: Option<String>,
-    /// Override the public API base URL. The pre-2.0 `--xai-api-base-url` spelling is a hidden read-compat alias.
-    #[arg(long = "public-api-base-url", alias = "xai-api-base-url")]
+    /// Override the public API base URL.
+    #[arg(long = "public-api-base-url")]
     pub public_api_base_url: Option<String>,
     /// Agent runtime mode
     #[command(subcommand)]
@@ -338,21 +336,10 @@ impl AgentArgs {
 pub enum AgentCmd {
     /// Run the agent over stdio
     Stdio,
-    /// Run the agent headlessly over the Chutes Build WebSocket relay
-    Headless(HeadlessArgs),
     /// Run the agent as a WebSocket server
     Serve(ServeArgs),
     /// Run as the shared leader process for other clients
     Leader(LeaderArgs),
-}
-/// WebSocket URL override arguments, used by headless / leader / serve modes.
-/// The pre-2.0 `--grok-ws-*` spellings are hidden read-compat aliases.
-#[derive(Debug, clap::Args, Clone, Default)]
-pub struct HeadlessArgs {
-    #[arg(long = "ws-origin", alias = "grok-ws-origin")]
-    pub ws_origin: Option<String>,
-    #[arg(long = "ws-url", alias = "grok-ws-url")]
-    pub ws_url: Option<String>,
 }
 /// Arguments for the `agent serve` subcommand.
 #[derive(Debug, clap::Args, Clone)]
@@ -366,9 +353,6 @@ pub struct ServeArgs {
     /// Remote agent URL for proxy mode
     #[arg(long)]
     pub remote: Option<String>,
-    /// Authentication and WebSocket URL overrides
-    #[command(flatten)]
-    pub headless: HeadlessArgs,
 }
 impl ServeArgs {
     /// Get the secret, generating a random one if not provided.
@@ -389,17 +373,12 @@ pub struct LeaderArgs {
     /// Keep the leader running after the last client disconnects.
     #[arg(long)]
     pub no_exit_on_disconnect: bool,
-    /// Defer the chutes.ai relay WebSocket until the first headless IPC client registers.
-    /// Without this flag the leader connects the relay eagerly at startup.
-    /// Passed by leaders auto-spawned from interactive clients (TUI/IDE), which only need the relay if a headless client appears.
-    #[arg(long)]
-    pub relay_on_demand: bool,
-    /// Disable periodic auto-update checks for the leader.
-    #[arg(long)]
+    /// Compatibility flag; automatic update checks were removed from this build.
+    #[arg(long, hide = true)]
     pub no_auto_update: bool,
-    /// All environment URL overrides (passed from follower process)
-    #[command(flatten)]
-    pub headless: HeadlessArgs,
+    /// Internal marker: this leader was spawned by a client, not by an external supervisor.
+    #[arg(long = "client-spawned", hide = true)]
+    pub client_spawned: bool,
 }
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -548,6 +527,14 @@ pub struct PagerArgs {
         value_name = "PROMPT"
     )]
     pub system_prompt_override: Option<String>,
+    /// Load the system prompt override from a UTF-8 file.
+    #[clap(
+        long = "system-prompt-file",
+        value_name = "PATH",
+        value_parser = read_system_prompt_file,
+        conflicts_with = "system_prompt_override"
+    )]
+    pub system_prompt_file: Option<String>,
     /// Resume a session by ID or title, or the most recent if omitted.
     /// Non-ID values match session titles for the current directory, ignoring letter case; UUID-shaped values always mean IDs.
     /// Among duplicate titles a sole renamed match wins; otherwise the resume fails as ambiguous.
@@ -727,7 +714,7 @@ pub struct PagerArgs {
     /// Enable client-side file writes.
     #[arg(long = "fs-write", hide = true)]
     pub fs_write: bool,
-    /// Disable automatic updates for this session.
+    /// Compatibility flag; automatic update checks were removed from this build.
     #[arg(long = "no-auto-update", hide = true)]
     pub no_auto_update: bool,
     /// Enable the runtime turn-end TodoGate for this session.
@@ -813,6 +800,13 @@ fn strip_cur_dir(path: PathBuf) -> PathBuf {
         .collect()
 }
 impl PagerArgs {
+    /// The inline override or the file loaded by `--system-prompt-file`.
+    pub fn effective_system_prompt_override(&self) -> Option<&str> {
+        self.system_prompt_override
+            .as_deref()
+            .or(self.system_prompt_file.as_deref())
+    }
+
     pub fn memory_enabled_override(&self) -> Option<bool> {
         if self.experimental_memory {
             Some(true)
@@ -1038,6 +1032,10 @@ impl PagerArgs {
             .filter(|s| !s.is_empty())
     }
 }
+
+fn read_system_prompt_file(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("cannot read system prompt file {path}: {e}"))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1175,6 +1173,38 @@ mod tests {
     }
     /// The screen-mode flags are mutually exclusive.
     /// The pair exists so one can override the other's sticky config value; accepting both in one invocation would be ambiguous.
+    #[test]
+    fn system_prompt_file_supplies_the_override_and_conflicts_with_inline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prompt.txt");
+        std::fs::write(&path, "You are a build agent.").unwrap();
+        let path = path.to_str().unwrap();
+        let args = PagerArgs::try_parse_from(["chutes-build", "--system-prompt-file", path])
+            .expect("system prompt file parses");
+        assert_eq!(
+            args.effective_system_prompt_override(),
+            Some("You are a build agent.")
+        );
+
+        let conflict = PagerArgs::try_parse_from([
+            "chutes-build",
+            "--system-prompt",
+            "inline",
+            "--system-prompt-file",
+            path,
+        ])
+        .unwrap_err();
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+
+        let missing = dir.path().join("missing.txt");
+        let error = PagerArgs::try_parse_from([
+            "chutes-build",
+            "--system-prompt-file",
+            missing.to_str().unwrap(),
+        ])
+        .unwrap_err();
+        assert!(error.to_string().contains("cannot read system prompt file"));
+    }
     #[test]
     fn minimal_and_fullscreen_flags_conflict() {
         let args = PagerArgs::try_parse_from(["chutes-build", "--minimal"]).unwrap();

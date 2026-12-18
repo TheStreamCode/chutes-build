@@ -549,7 +549,7 @@ impl MvpAgent {
         }
     }
     /// Adopt the leader's [`AgentActivity`].
-    /// The auto-update checker then sees the agent's live view of running turns/subagents and can flush sessions at shutdown.
+    /// The leader's update relaunch drain then sees the agent's live view of running turns/subagents and can flush sessions at shutdown.
     /// Must be called right after construction: entries registered on the constructor-created default instance are NOT migrated.
     pub(crate) fn set_activity(
         &mut self,
@@ -559,7 +559,7 @@ impl MvpAgent {
     }
     /// Send [`SessionCommand::Shutdown`] to every live session actor and wait up to `grace` for them to exit (SessionEnd hooks, memory save, etc.).
     /// Call on non-leader process quit **after** the cancel token fires but **before** dropping the agent / exiting the process. Otherwise session actors are killed mid-hook.
-    /// Mirrors the leader auto-update / relaunch flush path ([`crate::agent::activity::AgentActivity::flush_all_sessions`]).
+    /// Mirrors the leader's update-relaunch flush path ([`crate::agent::activity::AgentActivity::flush_all_sessions`]).
     pub async fn flush_all_sessions(&self, grace: std::time::Duration) {
         self.activity.flush_all_sessions(grace).await;
     }
@@ -2273,12 +2273,6 @@ impl MvpAgent {
         let storage_mode = cfg.storage_mode;
         let default_yolo_mode = cfg.default_yolo_mode;
         let default_auto_mode = cfg.default_auto_mode;
-        let tui_mode = cfg.mode == crate::agent::config::AgentMode::Tui;
-        let relay_config_enabled = crate::util::config::load_relay_sync_enabled_sync();
-        let has_chutes_auth = auth_manager
-            .current_or_expired()
-            .is_some_and(|a| a.is_chutes_auth());
-        let relay_sync_enabled = tui_mode && relay_config_enabled && has_chutes_auth;
         let config_root = crate::config::load_effective_config().ok();
         let empty_config = toml::Value::Table(toml::map::Map::new());
         let raw = config_root.as_ref().unwrap_or(&empty_config);
@@ -2298,15 +2292,6 @@ impl MvpAgent {
             source = wt_source,
             "WORKTREE_CONFIG_SHELL: resolved worktree type at agent startup"
         );
-        if relay_sync_enabled {
-            tracing::info!("[chutes-build] Relay sync: ENABLED");
-        } else if tui_mode && relay_config_enabled && !has_chutes_auth {
-            tracing::info!("Relay sync: DISABLED (no auth - set CHUTES_API_KEY first)");
-        } else if tui_mode && !relay_config_enabled {
-            tracing::debug!("Relay sync: DISABLED (not configured in config.toml or env)");
-        } else {
-            tracing::debug!("Relay sync: DISABLED (not in TUI mode)");
-        }
         if cfg.telemetry.trace_upload == Some(false) {
             tracing::info!(
                 enabled = false,
@@ -2354,7 +2339,6 @@ impl MvpAgent {
             feedback_trace_upload_grants: RefCell::new(VecDeque::new()),
             memory_config: RefCell::new(None),
             config_watcher_path_tx: None,
-            relay_sync_enabled,
             buffering_settings: RefCell::new(None),
             background_copy_context: BackgroundCopyContext::new(),
             codebase_indexes: Arc::new(
@@ -2885,84 +2869,6 @@ impl MvpAgent {
             Ok(Err(_)) => Err("channel closed"),
             Err(_) => Err("timeout"),
         }
-    }
-    /// RelaySync is only enabled when: Running in TUI interactive mode (cfg.enable_relay_sync)
-    /// Config file/env enables it ([relay] enabled or CHUTES_BUILD_RELAY_SYNC_ENABLED)
-    /// User is authenticated
-    pub(super) fn create_relay_sync(
-        &self,
-        session_id: &str,
-        session_info: &crate::session::info::Info,
-    ) -> Option<crate::relay::RelaySync> {
-        if !self.relay_sync_enabled {
-            return None;
-        }
-        let auth = self.auth_manager.current_or_expired()?;
-        if auth.is_zdr_team() {
-            tracing::debug!("ZDR team: skipping relay sync");
-            return None;
-        }
-        let cfg = self.cfg.borrow();
-        let relay_config = crate::agent::relay::RelayConfig::for_session(
-            &auth,
-            &cfg.login_config,
-            cfg.endpoints.alpha_test_key.clone(),
-            None,
-        )?;
-        let session_dir = crate::session::persistence::session_dir(session_info);
-        Some(
-            crate::relay::RelaySync::new(
-                session_id.to_string(),
-                relay_config,
-                crate::relay::AgentType::Tui,
-                Some(session_dir),
-                None,
-            ),
-        )
-    }
-    /// Spawn a local task that watches `ConnectionState` changes and forwards them to the TUI as `ExtNotification`s containing `RelaySyncStatus`.
-    pub(super) fn spawn_relay_state_forwarder(
-        mut state_rx: tokio::sync::watch::Receiver<crate::relay::ConnectionState>,
-        session_id: String,
-        gateway: GatewaySender,
-    ) {
-        use crate::extensions::notification::RelaySyncStatus;
-        let session_id = acp::SessionId::new(session_id);
-        tokio::task::spawn_local(async move {
-            while state_rx.changed().await.is_ok() {
-                let state = *state_rx.borrow_and_update();
-                let status = match state {
-                    crate::relay::ConnectionState::Connected => {
-                        let share_url = crate::relay::sync::build_share_url(
-                            &session_id.0,
-                        );
-                        RelaySyncStatus::Connected {
-                            share_url,
-                        }
-                    }
-                    crate::relay::ConnectionState::Disconnected => {
-                        RelaySyncStatus::Disconnected
-                    }
-                    crate::relay::ConnectionState::Connecting => {
-                        RelaySyncStatus::Reconnecting {
-                            attempt: 0,
-                        }
-                    }
-                };
-                let notification = SessionNotification {
-                    session_id: session_id.clone(),
-                    update: SessionUpdate::RelaySyncStatus(status),
-                    meta: None,
-                };
-                if let Ok(params) = serde_json::value::to_raw_value(&notification) {
-                    let ext_notification = acp::ExtNotification::new(
-                        "chutes.ai/session_notification",
-                        params.into(),
-                    );
-                    let _ = gateway.ext_notification(ext_notification).await;
-                }
-            }
-        });
     }
     /// Returns None if the session is not found.
     pub(crate) fn get_session_cwd(

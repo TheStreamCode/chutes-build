@@ -649,7 +649,7 @@ impl RetainedResources {
 /// Per-resident-session `(title, last_turn_summary)` display cache; see `resident_roster_titles`.
 type RosterDisplayCache = HashMap<String, (Option<String>, Option<String>)>;
 pub struct MvpAgent {
-    /// LEADER-SAFE(shared): `Send + Sync` mirror of per-session activity for the leader's auto-update checker, which cannot read the `!Send` maps.
+    /// LEADER-SAFE(shared): `Send + Sync` mirror of per-session activity for the leader's update relaunch drain, which cannot read the `!Send` maps.
     /// Expires when the actor exits.
     /// See [`crate::agent::activity::AgentActivity`].
     pub(crate) activity: crate::agent::activity::AgentActivity,
@@ -720,7 +720,6 @@ pub struct MvpAgent {
     pub(crate) config_watcher_path_tx: Option<
         tokio::sync::mpsc::UnboundedSender<std::path::PathBuf>,
     >,
-    relay_sync_enabled: bool,
     /// LEADER-SAFE(init-once): set once per connection during initialize from client capabilities, read when spawning sessions.
     /// In leader mode, the last client to initialize overwrites previous settings.
     /// Same caveat as client_type; acceptable for non-safety-critical config.

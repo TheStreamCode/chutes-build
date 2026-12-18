@@ -58,11 +58,12 @@ outside the repository; the rules that stay enforced in-tree are spec §1.5 and
 `scripts/rebrand.py --check`.
 
 **What this means for this document.** The procedure below is history, not an
-operating instruction. `scripts/port_assist.py` and the `--reclassify` mode of
-`scripts/rebrand.py` are equally frozen: they assume upstream and fork share
-paths and identifiers, which is no longer true. `.github/upstream.json` is not
-advanced; the upstream watcher runs only on manual dispatch. Reopening the port
-model means re-mapping the tree first — that is a spec change, not a sync.
+operating instruction. `scripts/port_assist.py` has been removed and the
+`--reclassify` mode of `scripts/rebrand.py` is retired: they assume upstream and
+fork share paths and identifiers, which is no longer true. The manual-dispatch
+upstream watcher workflow has also been removed. `.github/upstream.json` is not
+advanced. Reopening the port model means re-mapping the tree first — that is a
+spec change, not a sync.
 
 ## Why this changed
 

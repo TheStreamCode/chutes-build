@@ -1680,23 +1680,6 @@ async fn test_cleanup_old_downloads_darwin_platform_recognized() {
     assert!(d.join("grok-0.1.140-darwin-arm64").exists(), "N-1");
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// Constants — lock them in so silent renames are caught.
-// ──────────────────────────────────────────────────────────────────────
-
-#[test]
-fn test_user_facing_constants_are_stable() {
-    assert_eq!(PROMPT_UPDATE_NOW, "Update now? [Y/n/d]");
-    assert_eq!(
-        MSG_AUTO_UPDATE_BACKGROUND,
-        "Auto-update running in background."
-    );
-    assert_eq!(
-        MSG_RUN_UPDATE_MANUAL,
-        "Run `chutes-build update` to get the latest version."
-    );
-}
-
 // ────────────────────────────────────────────────────────────────────── env_installer — env-var based, must run
 // serially. CHUTES_BUILD_INSTALLER (npm | internal | gh-release | gh); CHUTES_BUILD_MANAGED_BY_NPM → npm; CHUTES_BUILD_MANAGED_BY_INTERNAL →
 // internal. ──────────────────────────────────────────────────────────────────────

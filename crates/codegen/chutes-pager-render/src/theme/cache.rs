@@ -535,7 +535,7 @@ mod tests {
             set_terminal_native_lock(true);
             assert!(color_support::detect() <= color_support::ColorLevel::Basic);
             for input in [
-                Color::Rgb(0x26, 0x26, 0x26), // chutesday text_primary
+                Color::Rgb(0x19, 0x1e, 0x23), // chutesday text_primary
                 Color::Rgb(122, 162, 247),
                 Color::Indexed(141),
             ] {

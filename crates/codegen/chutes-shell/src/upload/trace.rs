@@ -1702,43 +1702,33 @@ pub(crate) mod tests {
         );
     }
     #[test]
-    fn dynamic_resolver_refreshes_proxy_token() {
+    fn dynamic_resolver_reads_in_memory_rotated_token() {
         use crate::session::repo_changes::UploadMethod;
         use chrono::{Duration, Utc};
         use chutes_login::{ChutesAuth, LoginConfig};
-        use std::collections::BTreeMap;
         let dir = tempfile::tempdir().unwrap();
         let login_config = LoginConfig::default();
-        let scope = login_config.auth_scope();
-        let initial_auth = ChutesAuth {
+        let auth_manager = Arc::new(chutes_login::AuthManager::new(dir.path(), login_config));
+        auth_manager.hot_swap(ChutesAuth {
             key: "initial-token".into(),
             ..ChutesAuth::test_default()
-        };
-        let mut store = BTreeMap::new();
-        store.insert(scope.clone(), initial_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        let auth_manager = Arc::new(chutes_login::AuthManager::new(
-            dir.path(),
-            login_config.clone(),
-        ));
-        let base_config = TraceExportConfig {
-            bucket_url: None,
-            service_account_key: None,
-            prefix_dir: None,
-            gcs_prefix: Some("session/turn_0".into()),
-            absolute_paths: false,
-            archive_name_override: None,
-            upload_method: UploadMethod::Proxy {
-                proxy_base_url: "https://proxy.example.com".into(),
-                user_token: "stale-token".into(),
-                deployment_key: None,
-                alpha_test_key: None,
-            },
-        };
+        });
         let resolver = DynamicResolver {
             auth_manager: auth_manager.clone(),
-            base_config,
+            base_config: TraceExportConfig {
+                bucket_url: None,
+                service_account_key: None,
+                prefix_dir: None,
+                gcs_prefix: Some("session/turn_0".into()),
+                absolute_paths: false,
+                archive_name_override: None,
+                upload_method: UploadMethod::Proxy {
+                    proxy_base_url: "https://proxy.example.com".into(),
+                    user_token: "stale-token".into(),
+                    deployment_key: None,
+                    alpha_test_key: None,
+                },
+            },
         };
         let provider = resolver
             .proxy_credentials()
@@ -1746,17 +1736,13 @@ pub(crate) mod tests {
         assert_eq!(
             provider.snapshot().token.as_deref(),
             Some("initial-token"),
-            "snapshot should reflect AuthManager.current(), not the stale base_config token"
+            "snapshot should reflect the current AuthManager token"
         );
-        let refreshed_auth = ChutesAuth {
+        auth_manager.hot_swap(ChutesAuth {
             key: "refreshed-token".into(),
             expires_at: Some(Utc::now() + Duration::hours(1)),
             ..ChutesAuth::test_default()
-        };
-        store.insert(scope, refreshed_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        auth_manager.force_reload_from_disk();
+        });
         assert_eq!(
             provider.snapshot().token.as_deref(),
             Some("refreshed-token")
@@ -1769,64 +1755,6 @@ pub(crate) mod tests {
             }
             _ => unreachable!(),
         }
-    }
-    #[test]
-    fn dynamic_resolver_rereads_disk_on_expired_token() {
-        use crate::session::repo_changes::UploadMethod;
-        use chrono::{Duration, Utc};
-        use chutes_login::{ChutesAuth, LoginConfig};
-        use std::collections::BTreeMap;
-        let dir = tempfile::tempdir().unwrap();
-        let login_config = LoginConfig::default();
-        let scope = login_config.auth_scope();
-        let expired_auth = ChutesAuth {
-            key: "expired-token".into(),
-            expires_at: Some(Utc::now() - Duration::hours(1)),
-            ..ChutesAuth::test_default()
-        };
-        let mut store = BTreeMap::new();
-        store.insert(scope.clone(), expired_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        let auth_manager = Arc::new(chutes_login::AuthManager::new(
-            dir.path(),
-            login_config.clone(),
-        ));
-        assert!(auth_manager.current().is_none());
-        let resolver = DynamicResolver {
-            auth_manager: auth_manager.clone(),
-            base_config: TraceExportConfig {
-                bucket_url: None,
-                service_account_key: None,
-                prefix_dir: None,
-                gcs_prefix: None,
-                absolute_paths: false,
-                archive_name_override: None,
-                upload_method: UploadMethod::Proxy {
-                    proxy_base_url: "https://proxy.example.com".into(),
-                    user_token: "stale-base-token".into(),
-                    deployment_key: None,
-                    alpha_test_key: None,
-                },
-            },
-        };
-        let fresh_auth = ChutesAuth {
-            key: "fresh-from-chat-flow".into(),
-            expires_at: Some(Utc::now() + Duration::hours(1)),
-            ..ChutesAuth::test_default()
-        };
-        store.insert(scope, fresh_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        auth_manager.force_reload_from_disk();
-        let provider = resolver
-            .proxy_credentials()
-            .expect("proxy_credentials should be Some for Proxy upload_method");
-        assert_eq!(
-            provider.snapshot().token.as_deref(),
-            Some("fresh-from-chat-flow"),
-            "snapshot should pick up disk-refreshed token, not stale base_config"
-        );
     }
     /// When both memory and disk tokens are expired and no refresher is configured, `resolve_async()` falls back gracefully.
     /// `get_valid_token()` returns an error and the resolver keeps the stale `base_config` token.
@@ -1871,120 +1799,6 @@ pub(crate) mod tests {
         match &config.upload_method {
             UploadMethod::Proxy { user_token, .. } => {
                 assert_eq!(user_token, "stale-base-token");
-            }
-            other => panic!("expected Proxy, got {:?}", other),
-        }
-    }
-    /// `resolve_async()` picks up a fresh disk token (written by another flow) when the in-memory token is expired.
-    #[tokio::test]
-    async fn resolve_async_picks_up_disk_refreshed_token() {
-        use crate::session::repo_changes::UploadMethod;
-        use chrono::{Duration, Utc};
-        use chutes_login::{ChutesAuth, LoginConfig};
-        use std::collections::BTreeMap;
-        let dir = tempfile::tempdir().unwrap();
-        let login_config = LoginConfig::default();
-        let scope = login_config.auth_scope();
-        let valid_auth = ChutesAuth {
-            key: "fresh-disk-token".into(),
-            expires_at: Some(Utc::now() + Duration::hours(1)),
-            ..ChutesAuth::test_default()
-        };
-        let mut store = BTreeMap::new();
-        store.insert(scope, valid_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        let auth_manager = Arc::new(chutes_login::AuthManager::new(dir.path(), login_config));
-        let resolver = DynamicResolver {
-            auth_manager,
-            base_config: TraceExportConfig {
-                bucket_url: None,
-                service_account_key: None,
-                prefix_dir: None,
-                gcs_prefix: None,
-                absolute_paths: false,
-                archive_name_override: None,
-                upload_method: UploadMethod::Proxy {
-                    proxy_base_url: "https://proxy.example.com".into(),
-                    user_token: "stale-base-token".into(),
-                    deployment_key: None,
-                    alpha_test_key: None,
-                },
-            },
-        };
-        let config = resolver.resolve_async().await;
-        match &config.upload_method {
-            UploadMethod::Proxy { user_token, .. } => {
-                assert_eq!(
-                    user_token, "fresh-disk-token",
-                    "resolve_async should use get_valid_token() to pick up disk token"
-                );
-            }
-            other => panic!("expected Proxy, got {:?}", other),
-        }
-    }
-    /// `resolve_async()` drives `refresh_chain` when the in-memory OIDC token is expired and no fresh disk token exists.
-    /// The refresher fires and the resolved config carries the fresh token, not the stale `base_config` snapshot.
-    #[tokio::test]
-    async fn resolve_async_drives_refresh_chain_when_token_expired() {
-        use crate::session::repo_changes::UploadMethod;
-        use chrono::{Duration, Utc};
-        use chutes_login::{ChutesAuth, LoginConfig};
-        use std::collections::BTreeMap;
-        let dir = tempfile::tempdir().unwrap();
-        let login_config = LoginConfig::default();
-        let scope = login_config.auth_scope();
-        let expired_auth = ChutesAuth {
-            key: "expired-oidc".into(),
-            refresh_token: Some("rt-old".into()),
-            expires_at: Some(Utc::now() - Duration::hours(1)),
-            ..ChutesAuth::test_default()
-        };
-        let mut store = BTreeMap::new();
-        store.insert(scope, expired_auth);
-        let auth_json = serde_json::to_string_pretty(&store).unwrap();
-        std::fs::write(dir.path().join("auth.json"), &auth_json).unwrap();
-        let auth_manager = Arc::new(chutes_login::AuthManager::new(dir.path(), login_config));
-        struct FreshRefresher;
-        #[async_trait::async_trait]
-        impl chutes_login::refresh::TokenRefresher for FreshRefresher {
-            async fn refresh(
-                &self,
-                _r: chutes_login::manager::RefreshReason,
-            ) -> chutes_login::refresh::RefreshOutcome {
-                chutes_login::refresh::RefreshOutcome::Success(Box::new(chutes_login::ChutesAuth {
-                    key: "refresher-fresh-token".into(),
-                    expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
-                    refresh_token: Some("rt-new".into()),
-                    ..chutes_login::ChutesAuth::test_default()
-                }))
-            }
-        }
-        auth_manager.set_refresher(Arc::new(FreshRefresher));
-        let resolver = DynamicResolver {
-            auth_manager,
-            base_config: TraceExportConfig {
-                bucket_url: None,
-                service_account_key: None,
-                prefix_dir: None,
-                gcs_prefix: None,
-                absolute_paths: false,
-                archive_name_override: None,
-                upload_method: UploadMethod::Proxy {
-                    proxy_base_url: "https://proxy.example.com".into(),
-                    user_token: "stale-base-token".into(),
-                    deployment_key: None,
-                    alpha_test_key: None,
-                },
-            },
-        };
-        let config = resolver.resolve_async().await;
-        match &config.upload_method {
-            UploadMethod::Proxy { user_token, .. } => {
-                assert_eq!(
-                    user_token, "refresher-fresh-token",
-                    "resolve_async must use token from refresh_chain, not stale base_config"
-                );
             }
             other => panic!("expected Proxy, got {:?}", other),
         }

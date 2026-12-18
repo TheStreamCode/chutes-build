@@ -1633,7 +1633,6 @@ async fn test_session_ownership_cleanup_on_disconnect() {
             agent_busy,
             chutes_shell::agent::activity::AgentActivity::default(),
             ready_rx,
-            tokio::sync::watch::channel(false).0,
             shutdown_tx,
             None,
             control_state,
@@ -1976,7 +1975,6 @@ async fn test_raw_registration_handshake_not_ready_then_ready() {
             Arc::new(AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             ready_rx,
-            watch::channel(false).0,
             watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             None,
             control_state,
@@ -2123,7 +2121,6 @@ async fn test_connect_waits_for_leader_ready() {
             Arc::new(AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             ready_rx,
-            watch::channel(false).0,
             watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             None,
             control_state,
@@ -2234,7 +2231,6 @@ async fn test_version_mismatch_notification_sent_to_client() {
             Arc::new(AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             Some("test-leader-0.1.150"), // override so detection is enabled in test builds
             control_state,
@@ -2307,7 +2303,6 @@ async fn test_no_version_mismatch_notification_when_versions_match() {
             Arc::new(AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             Some("same-version-0.1.150"),
             control_state,
@@ -2374,7 +2369,7 @@ async fn test_auto_update_shutdown_reason_reaches_client() {
         "shutdown reason must be None before any ShuttingDown message"
     );
 
-    // Simulate what run_auto_update_checker does: write AutoUpdate BEFORE cancelling so the server reads the right reason
+    // Simulate the RelaunchForUpdate handler: write AutoUpdate BEFORE cancelling so the server reads the right reason
     handle.shutdown_tx.send(ShutdownReason::AutoUpdate).unwrap();
     handle.cancel.cancel();
 
@@ -2731,7 +2726,6 @@ async fn test_lock_released_before_connect_prevents_deadlock() {
             Arc::new(AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             ready_rx,
-            watch::channel(false).0,
             watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             None,
             control_state,
@@ -2811,7 +2805,6 @@ async fn setup_persistent_test_server(
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             chutes_shell::agent::activity::AgentActivity::default(),
             tokio::sync::watch::channel(true).1,
-            tokio::sync::watch::channel(false).0,
             tokio::sync::watch::channel(chutes_shell::leader::ShutdownReason::Manual).0,
             None,
             control_state,

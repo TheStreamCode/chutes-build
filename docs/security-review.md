@@ -70,8 +70,9 @@ user chooses to invoke.
 ## Product and release controls
 
 - Telemetry, remote error reporting, trace upload, upstream session
-  sharing/search, remote workspace exposure, upstream managed configuration,
-  and automatic updates are disabled by product policy.
+  sharing/search, remote workspace exposure, and upstream managed
+  configuration are disabled by product policy; automatic update paths are
+  removed.
 - CI scans complete Git history with a pinned Gitleaks binary. Cargo Deny checks
   advisories, licenses, duplicate dependencies, and package sources for every
   supported release target.

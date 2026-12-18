@@ -129,7 +129,6 @@ chutes-telemetry = { workspace = true }
 chutes-otel = { workspace = true }
 chutes-fast-worktree = { path = "../chutes-fast-worktree", features = ["metadata"] }
 gethostname = { workspace = true, optional = true }
-backon = { workspace = true }
 chrono = { workspace = true }
 flate2 = { workspace = true }
 tar = { workspace = true }

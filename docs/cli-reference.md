@@ -52,7 +52,7 @@ relocated.
 
 ## Session startup
 
-- `-r, --resume [SESSION_ID]` resumes the named or most recent session.
+- `-r, --resume [SESSION_ID]` resumes the named or most recent session. `--resume=-N` picks the Nth most recent session in the current directory.
   `--load` is a compatibility alias.
 - `-c, --continue` resumes the most recent session for the current directory.
 - `--fork-session` creates a new ID while resuming; `--session-id <UUID>` may
@@ -90,7 +90,7 @@ fast-path. Builds, code runners, repository mutations, and other actions are
 classified with conversation context; an unavailable or malformed classifier
 falls back to the normal permission prompt.
 
-`--rules`, `--system-prompt-override`, `--verbatim`, `--disable-web-search`,
+`--rules`, `--system-prompt-override`, `--system-prompt-file`, `--verbatim`, `--disable-web-search`,
 `--no-alt-screen`, `--minimal`, `--fullscreen`, `--debug`, `--debug-file`, and
 `--leader-socket` provide the remaining runtime/UI controls. Use `--help` for
 their version-specific value syntax.
@@ -99,7 +99,7 @@ their version-specific value syntax.
 
 | Command | Purpose | Important options/subcommands |
 | --- | --- | --- |
-| `agent` | Run without the TUI | `stdio`, `headless`, `serve`, `leader`; `--reauth`, `--model`, `--effort`, `--always-approve`, `--agent-profile`, repeatable `--plugin-dir`, `--leader`/`--no-leader` |
+| `agent` | Run without the TUI | `stdio`, `serve`, `leader`; `--reauth`, `--model`, `--effort`, `--always-approve`, `--agent-profile`, repeatable `--plugin-dir`, `--leader`/`--no-leader` |
 | `completions <SHELL>` | Generate completion script | `bash`, `elvish`, `fish`, `powershell`, `zsh` |
 | `dashboard` | Open the local agent dashboard | Respects the dashboard configuration |
 | `doctor` | Check terminal, clipboard, colour, and input support | `--json`; starts no session |
@@ -115,8 +115,8 @@ their version-specific value syntax.
 | `plugin` | Manage plugins and marketplaces | `list`, `install`, `uninstall`, `update`, `enable`, `disable`, `details`, `validate`, `tag`, `marketplace` |
 | `sessions` | Manage the local session registry | `list`, `search`, `delete`; local store only (no remote registry) |
 | `setup` | Fetch and install your team's managed configuration | `--json` prints the report instead of writing; without a deployment key (or a configured operator endpoint) it exits with guidance |
-| `trace <SESSION_ID>` | Create a local trace archive | `--output`, `--json`, `--local`; uploads stay disabled unless trace upload is explicitly enabled in configuration |
-| `update` | Check the Chutes release channel, or install a version on request | `--check`, `--json`. Automatic self-update is compiled out; the command contacts the release channel only when run and installs only a version you request |
+| `trace <SESSION_ID>` | Create a local trace archive | `--output`, `--json` |
+| `update` | Check the Chutes release channel, or install a version on request | `--check`, `--json`. Automatic self-update was removed from this build; the command contacts the release channel only when run and installs only a version you request |
 | `version` (`v`) | Print version/channel information | `--json` |
 | `worktree` | Manage tracked git worktrees | `list`, `show`, `rm`, `gc`, `db` |
 | `wrap <CMD>...` | Forward OSC 52 clipboard writes from a local PTY | Pass the wrapped command and arguments verbatim |
@@ -124,9 +124,8 @@ their version-specific value syntax.
 The inherited remote session/share and workspace-exposure commands are not part of
 the Chutes Build CLI. `setup` needs a deployment key (or a configured operator
 endpoint) and exits with guidance when neither exists; `update` contacts the
-Chutes release channel only on explicit request and reports honestly when the
-channel is unavailable. `trace` writes an archive and uploads nothing unless
-trace upload is explicitly enabled in configuration.
+  Chutes release channel only on explicit request and reports honestly when the
+  channel is unavailable. `trace` only writes a local archive.
 
 ## Agent server
 
@@ -143,6 +142,10 @@ explicit `--allow-remote-bind` acknowledgement.
 
 `agent leader --no-exit-on-disconnect` keeps the shared local leader alive when
 its final client exits.
+
+`agent` requires one of `stdio`, `serve`, or `leader`. The upstream
+remote-control relay (`agent headless`, `--ws-url`, `--ws-origin`) is not part
+of this build; use `chutes-build -p` for a one-shot headless run.
 
 ## MCP
 

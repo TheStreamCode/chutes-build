@@ -272,10 +272,8 @@ pub(crate) fn test_app() -> AppView {
         welcome_shimmer_frame: 0,
         startup_warnings: Vec::new(),
         is_api_key_auth: false,
-        pending_update_version: None,
         foreign_resume_launch_generation: 0,
         foreign_resume_launch: None,
-        quit_for_update: false,
         trust_quit_error: None,
         relaunch: None,
         has_claude_import: false,
@@ -2333,7 +2331,7 @@ fn welcome_ctrl_q_requires_confirmation() {
     );
 }
 #[test]
-fn welcome_ctrl_u_update_keeps_priority_over_foreign_resume() {
+fn welcome_ctrl_u_resumes_foreign_session() {
     let mut app = test_app();
     // The flow canonicalizes `app.cwd`: point it at a directory that exists
     // on every platform (`/tmp` does not canonicalize on Windows).
@@ -2369,11 +2367,6 @@ fn welcome_ctrl_u_update_keeps_priority_over_foreign_resume() {
     assert!(matches!(
         app.handle_input(&key),
         InputOutcome::Action(Action::ResumeForeignSession)
-    ));
-    app.pending_update_version = Some("9.9.9".into());
-    assert!(matches!(
-        app.handle_input(&key),
-        InputOutcome::Action(Action::QuitForUpdate)
     ));
 }
 #[test]

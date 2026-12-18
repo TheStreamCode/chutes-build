@@ -1436,7 +1436,7 @@ fn decide_relaunch_for_update(
     })
 }
 /// Start the bounded-grace drain for an accepted relaunch. Wait up to [`RELAUNCH_GRACE`] for the agent to go idle. Idle checks both `agent_busy` (IPC traffic) and [`AgentActivity::is_busy`] (relay-driven turns, subagents).
-/// Then flush every session actor, set [`ShutdownReason::AutoUpdate`], and cancel: the same exit path the auto-update checker uses.
+/// Then flush every session actor, set [`ShutdownReason::AutoUpdate`], and cancel.
 /// Must be called *after* the `Relaunching` ack has been sent so the ack is delivered before `ShuttingDown`.
 fn spawn_relaunch_drain(
     shutdown_tx: watch::Sender<super::protocol::ShutdownReason>,
@@ -1501,7 +1501,7 @@ fn make_version_mismatch_notification(
 }
 /// Caller is responsible for: Cleaning up any stale socket file before calling this Acquiring the leader lock AFTER this function creates the socket The lock acquisition happens after we're actually listening
 /// ACP requests (messages with an `id`) receive a structured `leader_starting` JSON-RPC error so the client can retry rather than hang.
-/// A leader serving only interactive clients (TUI dashboard, IDE) thus never duplicates its ACP stream onto the relay. The auto-update checker and the [`ControlCommand::RelaunchForUpdate`] handler send [`ShutdownReason::AutoUpdate`] before cancelling. Clients then see the real reason; senders must write before cancelling.
+/// The [`ControlCommand::RelaunchForUpdate`] handler sends [`ShutdownReason::AutoUpdate`] before cancelling. Clients then see the real reason; senders must write before cancelling.
 pub async fn run_leader_server(
     socket_path: std::path::PathBuf,
     acp_tx: mpsc::UnboundedSender<String>,
@@ -1512,7 +1512,6 @@ pub async fn run_leader_server(
     agent_busy: Arc<AtomicBool>,
     agent_activity: AgentActivity,
     ready_rx: watch::Receiver<bool>,
-    relay_demand_tx: watch::Sender<bool>,
     shutdown_tx: watch::Sender<super::protocol::ShutdownReason>,
     leader_version_override: Option<&'static str>,
     control_state: LeaderServerControlState,
@@ -1607,19 +1606,6 @@ pub async fn run_leader_server(
                                 "client_type": client.client_type,
                             })),
                         );
-                        if mode == ClientMode::Headless {
-                            let newly_demanded = relay_demand_tx.send_if_modified(|demanded| {
-                                let changed = !*demanded;
-                                *demanded = true;
-                                changed
-                            });
-                            if newly_demanded {
-                                info!(
-                                    client_id = id.0,
-                                    "First headless client registered; signalling relay demand"
-                                );
-                            }
-                        }
                         let effective_leader_version =
                             leader_version_override.unwrap_or(LEADER_VERSION);
                         if let Some(ref cv) = client.capabilities.client_version
@@ -2555,10 +2541,8 @@ pub struct ServerHandle {
     /// Callers that do not need staged startup (e.g. tests, in-process use) get a fully-ready server out of the box. Production leader startup (`run_leader`) holds this back until bounded auth completes. (Catalog/settings are no longer prefetched; they refresh in the background.)
     pub ready_tx: watch::Sender<bool>,
     /// Set the shutdown reason before cancelling so clients receive the correct `ShuttingDown` reason.
-    /// The default value is [`ShutdownReason::Manual`]; send [`ShutdownReason::AutoUpdate`] before cancelling for auto-update shutdowns.
+    /// The default value is [`ShutdownReason::Manual`]; send [`ShutdownReason::AutoUpdate`] before cancelling for update-triggered shutdowns.
     pub shutdown_tx: watch::Sender<super::protocol::ShutdownReason>,
-    /// Observe relay demand: flips to `true` when the first headless client registers (see `relay_demand_tx` on [`run_leader_server`]).
-    pub relay_demand_rx: watch::Receiver<bool>,
     /// Leader-local control metadata and CPU profiling state, exposed for tests.
     pub control_state: LeaderServerControlState,
 }
@@ -2580,7 +2564,6 @@ pub async fn spawn_leader_server(socket_path: PathBuf) -> Result<ServerHandle, S
     let (ready_tx, ready_rx) = watch::channel(true);
     let (shutdown_tx, _shutdown_reason_rx) =
         watch::channel(super::protocol::ShutdownReason::Manual);
-    let (relay_demand_tx, relay_demand_rx) = watch::channel(false);
     let control_state = default_test_control_state(&socket_path);
     let cancel_clone = cancel.clone();
     let socket_path_clone = socket_path.clone();
@@ -2599,7 +2582,6 @@ pub async fn spawn_leader_server(socket_path: PathBuf) -> Result<ServerHandle, S
             agent_busy_clone,
             AgentActivity::default(),
             ready_rx,
-            relay_demand_tx,
             shutdown_tx_for_server,
             None,
             control_state_for_server,
@@ -2617,7 +2599,6 @@ pub async fn spawn_leader_server(socket_path: PathBuf) -> Result<ServerHandle, S
         agent_busy,
         ready_tx,
         shutdown_tx,
-        relay_demand_rx,
         control_state,
     })
 }

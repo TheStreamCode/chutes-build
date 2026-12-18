@@ -7,9 +7,8 @@
 
 /// Uploading or publicly sharing local sessions is not part of Chutes Build.
 ///
-/// Enforced by `require_chutes_auth_for_share` (the gate admits Chutes auth only) plus
-/// the `sharing_enabled` remote flag defaulting to false; the CLI surface is
-/// additionally hidden.
+/// The sharing surface and its cloud upload path have been removed. This
+/// constant remains the policy floor: no future code may reintroduce sharing.
 pub const REMOTE_SESSION_SHARING: bool = false;
 
 /// Session list/search/delete operate only on the local session store.
@@ -21,15 +20,15 @@ pub const REMOTE_SESSION_REGISTRY: bool = false;
 
 /// Remote driving of this machine is not part of Chutes Build.
 ///
-/// Enforced by `Distribution::current()`, which withholds `RemoteControl`:
-/// the relay connection is never started and the headless relay entrypoint
-/// refuses with the distribution refusal. The compiled relay/gateway
-/// defaults additionally point at the discard port.
+/// The relay connection and its entrypoints have been removed.
+/// `Distribution::current()` still withholds `RemoteControl` for any
+/// compatibility surface, and the compiled gateway defaults point at the
+/// discard port.
 pub const REMOTE_WORKSPACE_EXPOSURE: bool = false;
 
 /// Product analytics and event reporting are not part of Chutes Build. The
-/// telemetry crates are retained so upstream merges stay reviewable, but no
-/// configuration or remote setting can switch them on: `Distribution::current()`
+/// telemetry crates are retained, but no configuration or remote setting can
+/// switch them on: `Distribution::current()`
 /// withholds `Telemetry`, which forces the telemetry mode to `Disabled`,
 /// disables trace upload, and (via the feature registry) the feedback
 /// surface and session-signal sync. This constant is the floor every consumer
@@ -56,11 +55,3 @@ pub const CODING_DATA_RETENTION_CONTROLS: bool = false;
 /// `Telemetry` capability, which this distribution withholds: popups, the
 /// `/feedback` command, and session-signal sync stay off.
 pub const REMOTE_FEEDBACK: bool = false;
-
-/// Chutes Build updates are installed through the published package/release
-/// channel and are never downloaded automatically by the running process.
-///
-/// Enforced by `should_check_for_updates`, which reads this constant before
-/// any flag or environment check. The `update` subcommand still checks on
-/// explicit user request.
-pub const AUTOMATIC_SELF_UPDATE: bool = false;

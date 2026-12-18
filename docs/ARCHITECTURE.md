@@ -136,9 +136,10 @@ worktrees. Nesting is bounded to prevent unreviewable recursive swarms.
 
 Outbound provider calls are allowlisted. Telemetry and remote error pipelines
 are compile-time deadened (the external OTEL stream can never activate — no
-exporter is constructed), traces export locally, the upstream relay defaults
-to a closed loopback endpoint, and public commands that depended on upstream
-cloud services are not registered. See [PRIVACY.md](../PRIVACY.md).
+exporter is constructed), traces export locally, the upstream relay,
+remote-control, and session-sharing modules are deleted, and public commands
+that depended on upstream cloud services are not registered. See
+[PRIVACY.md](../PRIVACY.md).
 
 All Chutes endpoint overrides pass a central URL and DNS policy before use.
 Without an explicit development opt-in, endpoints must be allowlisted HTTPS
@@ -203,7 +204,8 @@ several, not a guarantee.
   rebranded welcome screen and API-key entry in `chutes-pager`/`chutes-shell`,
   plus compile-time product policy in `chutes-build-core::product` that
   disables remote session sharing/search, workspace exposure,
-  feedback/data-retention controls, trace upload, and automatic updates.
+  feedback/data-retention controls, and trace upload; upstream automatic
+  update paths are removed.
 
 **Retained upstream infrastructure** (the proven agent runtime this fork
 builds on, not specific to any provider):

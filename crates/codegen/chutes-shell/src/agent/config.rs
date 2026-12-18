@@ -22,12 +22,12 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
-/// Determines behavior like relay sync enablement.
+/// Determines runtime behavior per entry point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AgentMode {
-    /// TUI interactive mode: full UI with relay sync support
+    /// TUI interactive mode: full local UI.
     Tui,
-    /// Headless mode: no UI, connected to relay WebSocket
+    /// Headless mode: no UI, one-shot prompt driven over ACP (`-p`).
     Headless,
     /// Stdio mode: JSON-RPC over stdin/stdout
     Stdio,
@@ -585,6 +585,8 @@ impl HarnessConfig {
         self.wait_for_uploads = self.wait_for_uploads.or(self.block_for_upload.take());
     }
 }
+/// Deprecated `[relay]` section. Session relay sync was removed, so this section has no effect.
+/// It is still parsed so existing user configs keep loading.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RelayConfig {
@@ -882,7 +884,7 @@ pub struct Config {
     /// `[diagnostics]`: crash handler toggle (`load_crash_handler_enabled_sync`).
     #[serde(default, skip_serializing)]
     pub diagnostics: DiagnosticsConfig,
-    /// When running in relay/headless mode, this should be set to Writeback.
+    /// In headless mode this should be set to Writeback.
     /// Defaults to reading from CHUTES_BUILD_STORAGE_MODE env var.
     #[serde(skip)]
     pub storage_mode: StorageMode,
@@ -2560,16 +2562,6 @@ pub(crate) fn is_telemetry_explicitly_disabled_sync_as(distribution: Distributio
             .default(true)
             .resolve()
 }
-/// Sync sibling of [`is_telemetry_disabled_sync`] scoped to Sentry.
-/// Inherits from telemetry when no Sentry-specific signal is set.
-pub fn is_error_reporting_disabled_sync() -> bool {
-    !Distribution::current().allows(Capability::ErrorReporting)
-        || !SyncBoolFlag::new(error_reporting_enabled_from_toml)
-            .disable_env("DISABLE_ERROR_REPORTING")
-            .enable_env(|| env_bool("CHUTES_BUILD_ERROR_REPORTING"))
-            .inherit(|| !is_telemetry_disabled_sync())
-            .resolve()
-}
 /// `[features] telemetry` as enabled bool.
 /// SessionMetrics counts as enabled.
 /// `None` for absent or unparseable.
@@ -2579,15 +2571,6 @@ fn telemetry_enabled_from_toml(root: &toml::Value) -> Option<bool> {
         toml::Value::String(s) => TelemetryMode::parse(s).map(|m| !m.is_disabled()),
         _ => None,
     }
-}
-/// `[diagnostics] error_reporting` as enabled bool.
-/// Bool-only; no `session_metrics` equivalent.
-/// `None` falls through to inheritance.
-fn error_reporting_enabled_from_toml(root: &toml::Value) -> Option<bool> {
-    root.get("diagnostics")?
-        .as_table()?
-        .get("error_reporting")?
-        .as_bool()
 }
 /// `CHUTES_BUILD_TELEMETRY_ENABLED` resolved through `TelemetryMode::parse` so the extended string forms (e.g. `"session_metrics"`) are accepted.
 fn chutes_telemetry_env_enabled() -> Option<bool> {

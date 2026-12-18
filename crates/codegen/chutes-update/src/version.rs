@@ -9,7 +9,6 @@ use tokio::process::Command;
 use chutes_shell::env::ChutesEnvironment;
 use chutes_shell::util::chutes_home::chutes_home;
 
-const TTL_SECONDS_BEFORE_AUTO_UPDATE: Duration = Duration::from_secs(60 * 30);
 const NPM_PACKAGE: &str = "chutes-build";
 pub const GH_RELEASE_REPO: &str = "TheStreamCode/chutes-build";
 
@@ -448,19 +447,6 @@ pub async fn get_latest_version(installer: &str, config: &UpdateConfig) -> Resul
     let stable_ptr = try_fetch_stable_pointer().await;
     write_version_cache(&version, stable_ptr.as_deref()).await;
     Ok(version)
-}
-
-/// True if `version.json` exists and is within TTL.
-pub async fn is_version_cache_fresh() -> bool {
-    let version_path = chutes_home().join("version.json");
-    let now = time::OffsetDateTime::now_utc();
-    if let Ok(version_str) = fs::read_to_string(&version_path).await
-        && let Ok(version) = serde_json::from_str::<ChutesVersion>(&version_str)
-        && version.is_fresh(now, TTL_SECONDS_BEFORE_AUTO_UPDATE)
-    {
-        return true;
-    }
-    false
 }
 
 pub use chutes_version::installed as get_installed_chutes_version;

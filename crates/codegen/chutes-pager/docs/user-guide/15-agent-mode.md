@@ -54,7 +54,7 @@ Typical clients: IDE extensions (Zed, Neovim, Emacs), custom tools, and ACP SDKs
 
 ### Options
 
-Agent options apply to every transport (`stdio`, `serve`, `headless`, `leader`). They go after `agent` and before the mode name. Mode-specific flags go after the mode (for example `serve --bind`).
+Agent options apply to every transport (`stdio`, `serve`, `leader`). They go after `agent` and before the mode name. Mode-specific flags go after the mode (for example `serve --bind`).
 
 ```bash
 chutes-build agent --always-approve --model model-router stdio
@@ -80,16 +80,7 @@ chutes-build agent --always-approve serve --bind 127.0.0.1:2419 --secret <token>
 Clients connect over WebSocket and authenticate with the secret token. If you omit `--secret`, the agent prints a generated token at startup, or set `CHUTES_BUILD_AGENT_SECRET`. The process keeps state across client reconnects. Permissions match other entry points; see [Permissions and safety](22-permissions-and-safety.md).
 
 This is a server you run yourself — Chutes Build's hosted cloud sandboxes do not run `chutes-build agent serve`.
-
----
-
-## WebSocket relay
-
-To reach the agent over the internet, connect the agent to a relay and point browsers at the same relay:
-
-```bash
-chutes-build agent --always-approve headless --ws-url wss://your-relay.example.com/ws
-```
+This build has no remote-control relay: the server is local, there is no hosted relay to reach it through, and the upstream `agent headless`, `--ws-url`, and `--ws-origin` surface was removed.
 
 ---
 

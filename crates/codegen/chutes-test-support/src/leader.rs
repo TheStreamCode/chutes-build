@@ -176,7 +176,7 @@ impl LeaderFixture {
             "agent",
             "leader",
             "--no-exit-on-disconnect",
-            "--relay-on-demand",
+            "--client-spawned",
             "--no-auto-update",
         ])
         .current_dir(cwd)

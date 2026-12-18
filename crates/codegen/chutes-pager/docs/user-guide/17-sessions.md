@@ -106,6 +106,7 @@ chutes-build --resume <session-id-or-title>
 A value that is not a session ID is matched against session titles for the current directory, ignoring letter case (a simple lowercase comparison) — handy after `/rename`. If several sessions share the title, a single manually renamed session wins over auto-generated duplicates; otherwise the command errors and lists the matching IDs. UUID-shaped values are always treated as session IDs, never titles. Scripts should prefer IDs.
 
 Run `chutes-build --resume` without a value to resume the most recent session for the current directory.
+Use `--resume=-N` to pick another session by recency in the current directory; `-1` is the most recent.
 
 ### From the Welcome Screen
 
@@ -270,6 +271,21 @@ chutes-build sessions search "rate limit"
 ```
 
 `chutes-build sessions list` shows sessions for the current working directory, grouped by worktree label. Each row lists the session ID, the creation and update dates, the source status, and the summary. `chutes-build sessions search` queries the local SQLite index only: this build has no remote session registry, so it never makes a network request.
+
+---
+
+## The trace Subcommand
+
+Export a session's local files as a compressed trace archive:
+
+```bash
+chutes-build trace <session-id>
+
+# Write the archive to a specific path
+chutes-build trace <session-id> --output ./my-session.tar.gz
+```
+
+The archive is written to `~/.chutes-build/trace-exports/<session-id>.tar.gz` by default. `--output` selects another path. The command only writes this local archive; it never uploads trace data. `--json` prints a machine-readable result with `session_id`, `status` (`"exported"`), and `local_path`.
 
 ---
 

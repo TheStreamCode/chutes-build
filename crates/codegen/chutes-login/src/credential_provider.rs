@@ -135,7 +135,7 @@ impl ShellAuthCredentialProvider {
     }
 }
 
-// Manual Debug impl that redacts the token, like RefreshableSpanExporter in otel_layer.rs
+// Manual Debug impl that redacts the token.
 impl std::fmt::Debug for ShellAuthCredentialProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ShellAuthCredentialProvider")
@@ -424,15 +424,15 @@ impl AuthCredentialProvider for OtelAuthCredentialProvider {
     }
 }
 
-/// Process-wide OTel credential provider handle. This is one of two acceptable process-wide statics in this crate (the other is `TRACER_PROVIDER` in `otel_layer.rs`).
-/// It is set once at tracing init, before any `AuthManager` exists, and holds a bootstrap-mode provider. The `ArcSwap` inside the provider handles the runtime auth state swap; the `OnceLock` itself is never re-written.
-/// A static beats passing a handle: `build_default_otel_layer_config` is called from 15+ `init_tracing*` sites across 3 binaries. Passing a handle from all of them to the agent init site, where the live `AuthManager` is constructed, would touch ~20 files.
+/// Process-wide OTel credential provider handle retained in the credential
+/// provider module. It is set once during bootstrap and holds the credentials
+/// that the removed OTLP export layer used to read.
 static OTEL_PROVIDER: std::sync::OnceLock<Arc<OtelAuthCredentialProvider>> =
     std::sync::OnceLock::new();
 
 /// Upgrade the OTel credential provider to use the agent's live `AuthManager`.
 /// Call this once after the main `AuthManager` is constructed and has its refresher configured.
-/// No-ops if the OTel layer was never initialized (e.g. `InstrumentationMode::Disabled`).
+/// No-ops if the provider was never initialized.
 pub fn wire_otel_auth_manager(auth_manager: Arc<AuthManager>) {
     if let Some(provider) = OTEL_PROVIDER.get() {
         provider.set_live(auth_manager);

@@ -862,11 +862,6 @@ pub struct NotificationFilter {
     pub kinds: Option<Vec<String>>,
 }
 
-/// Hub-produced custom `tool.notification` kind for async `bot_send_prompt`.
-/// Auto-subscribed harnesses do not receive this kind. A connection must
-/// list it in [`NotificationFilter::kinds`].
-pub const HUB_KIND_BOT_AGENT_TURN_COMPLETED: &str = "bot_agent_turn_completed";
-
 /// Reply outcome reported by [`SubscribeAck`].
 ///
 /// `Subscribed` and `AlreadySubscribed` discriminate first-time binds

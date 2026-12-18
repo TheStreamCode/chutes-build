@@ -28,12 +28,12 @@ mod jemalloc_malloc_conf {
 use anyhow::Result;
 use chutes_pager::agent_runtime::AgentRuntime;
 use chutes_pager::app::{
-    AgentCmd, Command, EARLY_PREFETCH_WAIT, HeadlessArgs, LeaderMgmtArgs, LeaderMgmtCommand,
-    LeaderMode, LeaderTargetArgs, PagerArgs, resolve_use_leader, warn_leader_disabled_by_sandbox,
+    AgentCmd, Command, EARLY_PREFETCH_WAIT, LeaderMgmtArgs, LeaderMgmtCommand, LeaderMode,
+    LeaderTargetArgs, PagerArgs, resolve_use_leader, warn_leader_disabled_by_sandbox,
 };
 use chutes_pager::app::{WorkspaceMgmtArgs, WorkspaceMgmtCommand, WorkspaceStartArgs};
 use chutes_pager::client_identity::PAGER_CLIENT_VERSION;
-use chutes_shell::agent::app::{run_headless, run_leader};
+use chutes_shell::agent::app::run_leader;
 use chutes_shell::agent::config::Config as AgentConfig;
 use chutes_shell::leader::{
     ClientCapabilities, ClientMode, ControlCommand, LeaderCapabilities, LeaderDescriptor,
@@ -164,16 +164,6 @@ mod test_seam {
         chutes_config::signed_policy::test_seam::set_embedded_keys(Some(&[(key_id, public_key)]));
     }
 }
-/// Apply headless args to an existing config, only overriding values that are explicitly set.
-/// Unset args leave the environment defaults in place.
-fn apply_headless_args_to_config(args: &HeadlessArgs, config: &mut AgentConfig) {
-    if let Some(v) = &args.ws_origin {
-        config.login_config.ws_origin = v.clone();
-    }
-    if let Some(v) = &args.ws_url {
-        config.login_config.ws_url = v.clone();
-    }
-}
 /// Apply global endpoint CLI args to an existing config.
 fn apply_agent_endpoint_args(agent_args: &chutes_pager::app::AgentArgs, config: &mut AgentConfig) {
     if let Some(v) = &agent_args.cli_chat_proxy_base_url {
@@ -242,16 +232,7 @@ fn init_tracing_simple(app_entrypoint: &'static str) {
         .with(chutes_telemetry::sampling_log::layer())
         .with(chutes_telemetry::span_profile::layer(app_entrypoint))
         .with(chutes_telemetry::instrumentation::layer())
-        .with(chutes_telemetry::hooks_log::layer())
-        .with(chutes_telemetry::otel_layer::build_otel_layer(
-            chutes_telemetry::otel_layer::OtelClientInfo {
-                client_name: "chutes-pager",
-                client_version: chutes_version::VERSION,
-                service_version: env!("VERSION_WITH_COMMIT"),
-                app_entrypoint,
-            },
-            chutes_shell::agent::init::build_default_otel_layer_config(),
-        ));
+        .with(chutes_telemetry::hooks_log::layer());
     chutes_telemetry::debug_log::install_firehose(registry, app_entrypoint);
     chutes_telemetry::external::init(chutes_shell::agent::config::resolve_external_otel_config(
         chutes_telemetry::external::config::ExternalClientInfo {
@@ -1196,11 +1177,7 @@ async fn replay_acp_state_after_reconnect(
 /// Does NOT write terminal escape codes; agent mode never enables TUI modes.
 /// The TUI has its own signal handler (`app::signal_handler`) that does the full crossterm teardown.
 fn shutdown_and_flush_telemetry(exit_code: i32) -> ! {
-    {
-        let _exit_span = tracing::info_span!("teardown.process_exit").entered();
-        chutes_telemetry::sentry::flush_on_shutdown();
-    }
-    chutes_telemetry::otel_layer::shutdown_otel();
+    let _exit_span = tracing::info_span!("teardown.process_exit").entered();
     chutes_telemetry::debug_log::flush();
     finalize_span_profile();
     std::process::exit(exit_code);
@@ -1250,19 +1227,22 @@ async fn run_agent_command(
     agent_args: Box<chutes_pager::app::AgentArgs>,
     permission_mode_flag: Option<String>,
     trust: bool,
-    no_auto_update: bool,
     disable_web_search: bool,
-    update_config: &UpdateConfig,
 ) -> Result<()> {
+    if agent_args.mode.is_none() {
+        anyhow::bail!(
+            "`chutes-build agent` requires a mode: `stdio`, `serve`, or `leader`.\n\
+             Use `chutes-build -p \"<prompt>\"` for a one-shot headless run."
+        );
+    }
     let signal_flush = agent_command::spawn_signal_flush();
     if matches!(
         agent_args.mode,
-        Some(AgentCmd::Leader(_) | AgentCmd::Stdio | AgentCmd::Headless(_) | AgentCmd::Serve(_))
+        Some(AgentCmd::Leader(_) | AgentCmd::Stdio | AgentCmd::Serve(_))
     ) {
         chutes_shell::agent::app::suppress_otel();
     }
     init_tracing_simple("agent");
-    let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
     chutes_telemetry::instrumentation::install_panic_hook();
     if trust {
         use chutes_workspace::folder_trust::{grant_folder_trust, report_cli_trust_grant};
@@ -1299,16 +1279,6 @@ async fn run_agent_command(
                 chutes_update::channel_label(),
             )
         );
-        if should_check_for_updates(no_auto_update) {
-            auto_update::run_update_if_available(
-                auto_update::UpdateRunMode::NonBlocking,
-                false,
-                auto_update::CliUpdateTrigger::AutoBackground,
-                update_config,
-            )
-            .await
-            .ok();
-        }
     }
     let remote_settings = if had_prefetch {
         let wait = chutes_shell::agent::remote_config::settings_get::await_startup_settings(
@@ -1403,7 +1373,7 @@ async fn run_agent_command(
             Some(AgentCmd::Stdio) => Entrypoint::Embedded,
             Some(AgentCmd::Leader(_)) => Entrypoint::Leader,
             Some(AgentCmd::Serve(_)) => Entrypoint::Workspace,
-            Some(AgentCmd::Headless(_)) | None => Entrypoint::Headless,
+            None => Entrypoint::Headless,
         },
         leader: if use_leader || matches!(agent_args.mode, Some(AgentCmd::Leader(_))) {
             Attached
@@ -1412,30 +1382,6 @@ async fn run_agent_command(
         },
         interactivity: Interactivity::Unattended,
     });
-    let managed_install = is_managed_install(
-        std::env::current_exe().ok(),
-        &chutes_shell::util::chutes_home::chutes_home(),
-    );
-    if stdio_auto_update_enabled(
-        is_stdio,
-        use_leader,
-        should_check_for_updates(no_auto_update),
-        managed_install,
-    ) {
-        let update_config = update_config.clone();
-        tokio::spawn(async move {
-            auto_update::run_update_if_available(
-                auto_update::UpdateRunMode::NonBlocking,
-                false,
-                auto_update::CliUpdateTrigger::AutoBackground,
-                &update_config,
-            )
-            .await
-            .ok();
-        });
-    } else if is_stdio && !use_leader && !managed_install {
-        tracing::debug!("stdio auto-update skipped: not the managed install");
-    }
     if use_leader {
         if !agent_args.plugin_dirs.is_empty() {
             eprintln!("{PLUGIN_DIR_LEADER_WARNING}");
@@ -1448,7 +1394,7 @@ async fn run_agent_command(
         use tokio::sync::Mutex as TokioMutex;
         let mode = match &agent_args.mode {
             Some(AgentCmd::Stdio) => ClientMode::Stdio,
-            Some(AgentCmd::Headless(_)) | None => ClientMode::Headless,
+            None => ClientMode::Headless,
             _ => ClientMode::Stdio,
         };
         let env_urls = chutes_shell::leader::LeaderEnvUrls::from(&agent_config.login_config);
@@ -1623,19 +1569,7 @@ async fn run_agent_command(
         Some(AgentCmd::Stdio) => {
             agent_command::run_stdio(&runtime, &agent_config, signal_flush).await
         }
-        Some(AgentCmd::Headless(a)) => {
-            let mut agent_config = agent_config.clone();
-            apply_headless_args_to_config(&a, &mut agent_config);
-            run_headless(
-                &agent_config,
-                agent_args.reauthenticate,
-                agent_memory_config,
-            )
-            .await
-        }
         Some(AgentCmd::Serve(a)) => {
-            let mut agent_config = agent_config.clone();
-            apply_headless_args_to_config(&a.headless, &mut agent_config);
             let secret = a.get_secret();
             let server_config = chutes_shell::agent::ServerConfig {
                 bind_addr: a.bind,
@@ -1645,80 +1579,18 @@ async fn run_agent_command(
             chutes_shell::agent::run_agent_server(server_config, agent_config).await
         }
         Some(AgentCmd::Leader(a)) => {
-            let mut agent_config = agent_config.clone();
-            apply_headless_args_to_config(&a.headless, &mut agent_config);
-            let leader_auto_update = if !should_check_for_updates(
-                no_auto_update || a.no_auto_update,
-            ) {
-                tracing::info!("Leader auto-update disabled");
-                None
-            } else {
-                let update_config_for_leader = update_config.clone();
-                Some(chutes_shell::agent::app::LeaderAutoUpdateConfig {
-                    check_interval: std::time::Duration::from_secs(60 * 60),
-                    check_fn: Box::new(move || {
-                        let uc = update_config_for_leader.clone();
-                        Box::pin(async move {
-                            let current_config = chutes_shell::util::config::load_config().await;
-                            if current_config.cli.auto_update == Some(false) {
-                                return false;
-                            }
-                            match auto_update::ensure_latest_on_disk(&uc).await {
-                                Ok(outcome) => {
-                                    if let Some(v) = &outcome.installed {
-                                        if let Err(e) =
-                                            chutes_cloud_config::managed_config::sync().await
-                                        {
-                                            tracing::warn!(
-                                                "Leader auto-update: managed config refresh failed: {e}"
-                                            );
-                                        }
-                                        tracing::info!(
-                                            "Leader auto-update: v{v} installed successfully"
-                                        );
-                                    } else if outcome.relaunch_needed {
-                                        tracing::info!(
-                                            "Leader auto-update: newer binary already on disk, \
-                                             relaunching without download"
-                                        );
-                                    }
-                                    outcome.relaunch_needed
-                                }
-                                Err(e) => {
-                                    tracing::warn!(
-                                        "Leader auto-update: check/download failed, \
-                                         staying alive: {e:#}"
-                                    );
-                                    false
-                                }
-                            }
-                        })
-                    }),
-                })
-            };
             let cursor_worker = None;
             run_leader(
                 &agent_config,
                 chutes_shell::agent::app::LeaderRunOptions {
                     no_exit_on_disconnect: a.no_exit_on_disconnect,
-                    relay_on_demand: a.relay_on_demand,
-                    auto_update_check: leader_auto_update,
                     memory_config: agent_memory_config,
                     cursor_worker,
                 },
             )
             .await
         }
-        None => {
-            let mut agent_config = agent_config.clone();
-            apply_headless_args_to_config(&agent_args.headless, &mut agent_config);
-            run_headless(
-                &agent_config,
-                agent_args.reauthenticate,
-                agent_memory_config,
-            )
-            .await
-        }
+        None => unreachable!("agent mode is validated before dispatch"),
     }
 }
 /// Raise the per-process fd soft limit toward the hard limit. A 1024 limit fails with EMFILE under a ~100-session
@@ -2280,12 +2152,6 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let _sentry_guard = chutes_telemetry::sentry::init(chutes_telemetry::sentry::Config {
-        client: "chutes-build",
-        client_version: PAGER_CLIENT_VERSION,
-        release: env!("VERSION_WITH_COMMIT"),
-        disabled: chutes_shell::agent::config::is_error_reporting_disabled_sync(),
-    });
     let chutes_home = chutes_shell::util::chutes_home::chutes_home();
     chutes_pager::docs::extract_user_guide_docs(&chutes_home);
     chutes_pager::bundled_skills::extract_bundled_skills(&chutes_home);
@@ -2327,7 +2193,6 @@ fn main() {
             None => format!("Error: {e:#}"),
         };
         chutes_pager::best_effort_stderr::eprint_line(&report);
-        drop(_sentry_guard);
         std::process::exit(1);
     }
     finalize_span_profile();
@@ -2441,9 +2306,7 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                     agent_args,
                     args.permission_mode_flag.clone(),
                     args.trust,
-                    args.no_auto_update,
                     args.disable_web_search,
-                    &update_config,
                 )
                 .await;
             }
@@ -2457,7 +2320,6 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             }
             Command::Setup { json } => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 run_setup_command(json).await;
                 return Ok(());
             }
@@ -2467,24 +2329,20 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             }
             Command::Plugin(plugin_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return chutes_pager::plugin_cmd::run(plugin_args).await;
             }
             Command::Models { json } => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 let agent_config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
                 return chutes_pager::models::list_available_models(&agent_config, json).await;
             }
             Command::Leader(leader_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return run_leader_mgmt(leader_args).await;
             }
             Command::Worktree(worktree_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 let agent_config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
                 let result = chutes_pager::worktree_cmd::run(worktree_args, &agent_config).await;
@@ -2492,39 +2350,32 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             }
             Command::DiskUsage(disk_usage_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return chutes_pager::disk_usage_cmd::run(disk_usage_args);
             }
             Command::Workspace(workspace_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return run_workspace_mgmt(workspace_args).await;
             }
             Command::Sessions(sessions_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 let agent_config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
                 return chutes_pager::sessions_cmd::run(sessions_args, &agent_config).await;
             }
             Command::Usage(usage_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return chutes_pager::usage_cmd::run(usage_args);
             }
             Command::Account(account_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return chutes_pager::account_cmd::run(account_args).await;
             }
             Command::Routing(routing_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 return chutes_pager::routing_cmd::run(routing_args).await;
             }
             Command::Share(ref share_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 let agent_config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
                 return chutes_pager::share_cmd::run(share_args, &agent_config).await;
@@ -2535,13 +2386,8 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             }
             Command::Trace(trace_args) => {
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
-                let mut agent_config = chutes_shell::config::load_agent_config_disk_only()
+                let agent_config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
-                if !trace_args.local {
-                    agent_config.remote_settings =
-                        fetch_remote_settings(&agent_config.login_config).await;
-                }
                 let json = trace_args.json;
                 let session_id = trace_args.session_id.clone();
                 return match chutes_pager::trace_cmd::run(trace_args, &agent_config).await {
@@ -2594,7 +2440,6 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 init_tracing_simple("cli");
                 let channel_switch = get_channel_switch(alpha, stable, enterprise);
                 {
-                    let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                     let trigger = resolve_update_trigger(trigger.as_deref(), auto);
                     return run_update_command(
                         check,
@@ -2627,7 +2472,6 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                     return run_chutes_login_setup().await;
                 }
                 init_tracing_simple("cli");
-                let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
                 let config = chutes_shell::config::load_agent_config_disk_only()
                     .map_err(|e| anyhow::anyhow!("Failed to create agent config: {e}"))?;
                 let authenticated = chutes_login::run_cli_login(
@@ -2686,7 +2530,6 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             anyhow::bail!("--memory-flush without a prompt requires --resume/-r or --continue/-c");
         }
         init_tracing_simple(HEADLESS_ENTRYPOINT);
-        let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
         enforce_version_policy_or_exit();
         let launch_yolo = chutes_shell::util::config::effective_yolo_for_launch(
             args.yolo,
@@ -2708,6 +2551,7 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
         }
         let memory_enabled_override = args.memory_enabled_override();
         let memory_flush = args.memory_flush;
+        let system_prompt_override = args.effective_system_prompt_override().map(str::to_owned);
         return chutes_pager::headless::run_single_turn(
             headless_prompt,
             args.verbatim,
@@ -2723,7 +2567,7 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 json_schema,
                 model: args.model,
                 rules: args.rules,
-                system_prompt_override: args.system_prompt_override.clone(),
+                system_prompt_override,
                 continue_last_session: args.continue_last_session,
                 fork_session: args.fork_session,
                 worktree: args.worktree,
@@ -2750,85 +2594,9 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
         .await;
     }
     enforce_version_policy_or_exit();
-    let _otel_guard = chutes_telemetry::otel_layer::otel_guard();
-    type UpdateWaitHandle = tokio::task::JoinHandle<std::io::Result<std::process::ExitStatus>>;
-    let bg_update_wait: std::sync::Arc<tokio::sync::Mutex<Option<UpdateWaitHandle>>> =
-        std::sync::Arc::new(tokio::sync::Mutex::new(None));
-    let check_updates = should_check_for_updates(args.no_auto_update);
-    let bg_update_rx: Option<tokio::sync::oneshot::Receiver<Option<auto_update::UpdateAvailable>>> =
-        if check_updates {
-            let update_config = update_config.clone();
-            let wait_slot = bg_update_wait.clone();
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            tokio::spawn(async move {
-                let check = auto_update::check_update_background(&update_config).await;
-                if let Some(mut child) = check.download {
-                    *wait_slot.lock().await = Some(tokio::spawn(async move { child.wait().await }));
-                }
-                let _ = tx.send(check.update);
-            });
-            Some(rx)
-        } else {
-            None
-        };
-    let result = chutes_pager::app::run(args, bg_update_rx).await;
+    chutes_pager::app::run(args).await?;
     chutes_sandbox::flush();
-    match result {
-        Ok(true) => {
-            let adopted = bg_update_wait.lock().await.take();
-            let bin = "chutes-build";
-            if finish_update_on_exit(adopted, &update_config).await {
-                eprintln!("Update installed. Run `{bin}` to start.");
-            } else {
-                eprintln!("Update did not complete. Run `{bin} update` to retry.");
-            }
-            Ok(())
-        }
-        Ok(false) => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-/// Returns `true` when an update path completed without a reported failure. It falls back to a fresh blocking
-/// `chutes-build update` only when there is no waiter or the child failed. (No waiter means the spawn failed or no download was
-/// needed because the target was already on disk.).
-#[tracing::instrument(level = "debug", skip_all)]
-async fn finish_update_on_exit(
-    adopted: Option<tokio::task::JoinHandle<std::io::Result<std::process::ExitStatus>>>,
-    update_config: &UpdateConfig,
-) -> bool {
-    let run_blocking = |reason: Option<String>| async move {
-        if let Some(reason) = reason {
-            eprintln!("{reason}");
-        }
-        run_update_blocking(update_config).await
-    };
-    match adopted {
-        Some(handle) => {
-            eprintln!("Waiting for the update download to finish...");
-            match handle.await {
-                Ok(Ok(status)) if status.success() => true,
-                Ok(Ok(status)) => {
-                    run_blocking(Some(format!(
-                        "Background update exited with {status}; retrying..."
-                    )))
-                    .await
-                }
-                Ok(Err(e)) => {
-                    run_blocking(Some(format!(
-                        "Could not wait for the background update ({e}); retrying..."
-                    )))
-                    .await
-                }
-                Err(join_err) => {
-                    run_blocking(Some(format!(
-                        "Background update waiter failed ({join_err}); retrying..."
-                    )))
-                    .await
-                }
-            }
-        }
-        None => run_blocking(None).await,
-    }
+    Ok(())
 }
 /// Build an [`UpdateConfig`] from the current environment and config files.
 fn build_update_config() -> UpdateConfig {
@@ -2850,61 +2618,7 @@ fn build_update_config() -> UpdateConfig {
     }
     config
 }
-/// Ctrl+U quit-for-update: the user asked for this install. `run_update_if_available` reports its
-/// own failures to stderr; only a hard Err counts as "did not complete".
-async fn run_update_blocking(update_config: &UpdateConfig) -> bool {
-    auto_update::run_update_if_available(
-        auto_update::UpdateRunMode::Blocking,
-        false,
-        auto_update::CliUpdateTrigger::UserCommand,
-        update_config,
-    )
-    .await
-    .is_ok()
-}
-/// Central gate for auto-update checks; add new suppression rules here, not at call sites.
-fn should_check_for_updates(no_auto_update_flag: bool) -> bool {
-    if cfg!(debug_assertions) {
-        return false;
-    }
-    // Product floor: Chutes Build never phones home for updates on its own.
-    // The `update` subcommand still checks on explicit user request.
-    if !chutes_build_core::product::AUTOMATIC_SELF_UPDATE {
-        return false;
-    }
-    !is_opted_out_of_updates(no_auto_update_flag)
-}
-fn is_opted_out_of_updates(no_auto_update_flag: bool) -> bool {
-    no_auto_update_flag
-        || std::env::var_os("CHUTES_BUILD_DISABLE_AUTOUPDATER")
-            .is_some_and(|v| env_flag_enabled(&v.to_string_lossy()))
-}
-/// Gate for the stdio agent's background auto-update: only the direct stdio agent, from the managed install.
-/// Other modes update in `run_agent_command`.
-fn stdio_auto_update_enabled(
-    is_stdio: bool,
-    use_leader: bool,
-    updates_enabled: bool,
-    managed_install: bool,
-) -> bool {
-    is_stdio && !use_leader && updates_enabled && managed_install
-}
-/// True when `exe` is the binary `<chutes_home>/bin/chutes-build` resolves to, the install that adopts a staged update on
-/// respawn. Both sides are canonicalized; any failure reports unmanaged and skips the update. The npm shim
-/// hardcodes `~/.chutes-build`, so a custom `CHUTES_BUILD_HOME` skips here too.
-fn is_managed_install(exe: Option<std::path::PathBuf>, chutes_home: &std::path::Path) -> bool {
-    if chutes_home.as_os_str().is_empty() {
-        return false;
-    }
-    let Some(exe) = exe else {
-        return false;
-    };
-    let managed = chutes_config::chutes_application_in(chutes_home);
-    match (dunce::canonicalize(&exe), dunce::canonicalize(&managed)) {
-        (Ok(exe), Ok(managed)) => exe == managed,
-        _ => false,
-    }
-}
+
 /// Map the mutually-exclusive channel flags to a channel name.
 /// clap enforces that at most one is set, so the order is irrelevant.
 fn get_channel_switch(alpha: bool, stable: bool, enterprise: bool) -> Option<&'static str> {
@@ -3391,59 +3105,6 @@ mod tests {
         let dump = TempHeapDump::new("shell");
         chutes_shell::heap_profile::dump_to_path(dump.path()).expect("shell dump");
         dump.assert_nonempty_dump();
-    }
-    #[cfg(unix)]
-    #[test]
-    fn is_managed_install_matches_only_the_bin_chutes_build_target() {
-        let home = std::env::temp_dir().join(format!(
-            "chutes-build-managed-install-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join("bin")).unwrap();
-        std::fs::create_dir_all(home.join("downloads")).unwrap();
-        assert!(!is_managed_install(
-            Some(home.join("bin").join("chutes-build")),
-            &home
-        ));
-        assert!(!is_managed_install(None, &home));
-        assert!(!is_managed_install(
-            Some(home.join("bin").join("chutes-build")),
-            std::path::Path::new("")
-        ));
-        let target = home.join("downloads").join("chutes-build-1.2.3");
-        std::fs::write(&target, b"binary").unwrap();
-        std::os::unix::fs::symlink(&target, home.join("bin").join("chutes-build")).unwrap();
-        assert!(is_managed_install(
-            Some(home.join("bin").join("chutes-build")),
-            &home
-        ));
-        assert!(is_managed_install(Some(target.clone()), &home));
-        let pinned = home.join("bin").join("chutes-build-9.9.9");
-        std::fs::write(&pinned, b"binary").unwrap();
-        assert!(!is_managed_install(Some(pinned), &home));
-        let _ = std::fs::remove_dir_all(&home);
-    }
-    /// Pins the gate composition; a dropped conjunct fails its named case.
-    #[test]
-    fn stdio_auto_update_requires_direct_stdio_enabled_and_managed() {
-        assert!(stdio_auto_update_enabled(true, false, true, true));
-        assert!(
-            !stdio_auto_update_enabled(true, true, true, true),
-            "leader bridge"
-        );
-        assert!(
-            !stdio_auto_update_enabled(false, false, true, true),
-            "non-stdio"
-        );
-        assert!(
-            !stdio_auto_update_enabled(true, false, false, true),
-            "updates off"
-        );
-        assert!(
-            !stdio_auto_update_enabled(true, false, true, false),
-            "pinned binary"
-        );
     }
     use clap::Parser as _;
     /// `chutes-build dashboard` flags the startup hook without forcing leader mode.

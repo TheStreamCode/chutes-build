@@ -330,7 +330,6 @@ async fn setup_persistent_server_with_agent(
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             ready_rx,
-            watch::channel(false).0,
             shutdown_tx,
             None, // use LEADER_VERSION constant
             control_state,
@@ -378,7 +377,7 @@ async fn connect_and_register(
     connect_and_register_with_mode(sock_path, client_type, ClientMode::Stdio).await
 }
 
-/// Like [`connect_and_register`] but with an explicit [`ClientMode`], for tests that exercise mode-dependent server behavior (relay demand).
+/// Like [`connect_and_register`] but with an explicit [`ClientMode`].
 async fn connect_and_register_with_mode(
     sock_path: &std::path::Path,
     client_type: &str,
@@ -401,38 +400,6 @@ async fn connect_and_register_with_mode(
     .unwrap();
     let _: ServerMessage = read_message(&mut reader).await.unwrap();
     (reader, writer)
-}
-
-/// A Stdio registration must NOT signal relay demand: a leader serving only interactive clients (TUI dashboard, IDE) keeps the relay off.
-/// The first Headless registration (the devbox / `chutes-build agent headless` flow) flips the watch so `run_leader` starts the deferred relay connection.
-#[tokio::test]
-async fn relay_demand_signals_only_on_headless_registration() {
-    let temp = TempDir::new().unwrap();
-    let sock_path = temp.path().join("relay-demand.sock");
-    let handle = spawn_leader_server(sock_path.clone()).await.unwrap();
-    let mut relay_demand_rx = handle.relay_demand_rx.clone();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-
-    // A Stdio (interactive) client registers: demand must stay false.
-    // Hold the connection open so the server doesn't exit on disconnect.
-    let _stdio = connect_and_register_with_mode(&sock_path, "chutes-tui", ClientMode::Stdio).await;
-    // The Registered server-event is processed asynchronously after the wire ack
-    // Give the server loop a beat before asserting the negative
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !*relay_demand_rx.borrow(),
-        "stdio registration must not signal relay demand"
-    );
-
-    // A Headless (devbox-flow) client registers: demand flips to true.
-    let _headless =
-        connect_and_register_with_mode(&sock_path, "chutes-headless", ClientMode::Headless).await;
-    tokio::time::timeout(Duration::from_secs(5), relay_demand_rx.wait_for(|d| *d))
-        .await
-        .expect("relay demand must flip after headless registration")
-        .expect("relay demand channel must stay open");
-
-    handle.cancel.cancel();
 }
 
 #[tokio::test]
@@ -2463,7 +2430,6 @@ async fn client_count_returns_to_zero_after_all_disconnect() {
             busy_clone,
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -2538,7 +2504,6 @@ async fn fallback_routing_forwards_notifications_but_drops_responses() {
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -2805,7 +2770,6 @@ async fn server_sends_shutting_down_before_shutdown() {
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -3072,7 +3036,6 @@ async fn agent_busy_clears_when_client_disconnects_mid_request() {
             busy_clone,
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -3236,7 +3199,6 @@ async fn evict_sessions_notification_on_disconnect() {
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -3320,7 +3282,6 @@ async fn no_eviction_when_client_has_no_sessions() {
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None, // use LEADER_VERSION constant
             control_state,
@@ -4360,7 +4321,6 @@ async fn driver_disconnect_transfers_not_evicts() {
             Arc::new(AtomicBool::new(false)),
             AgentActivity::default(),
             watch::channel(true).1,
-            watch::channel(false).0,
             watch::channel(super::super::protocol::ShutdownReason::Manual).0,
             None,
             control_state,

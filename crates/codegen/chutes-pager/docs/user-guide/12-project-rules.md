@@ -176,7 +176,7 @@ chutes-build --rules "Always use TypeScript. Prefer functional components."
 
 Chutes Build appends this text to the session's system prompt. Use it for session-specific customization.
 
-To replace the system prompt entirely, pass `--system-prompt-override` (alias `--system-prompt`). Chutes Build uses the text verbatim and skips both the default system prompt and `--rules`. (Text passed with `--rules`, by contrast, is wrapped in a `<human_rules>` block and appended to the default prompt.)
+To replace the system prompt entirely, pass `--system-prompt-override` (alias `--system-prompt`) or `--system-prompt-file <path>` to read the same text from a UTF-8 file. Chutes Build uses the text verbatim and skips both the default system prompt and `--rules`; the inline and file forms cannot be combined. (Text passed with `--rules`, by contrast, is wrapped in a `<human_rules>` block and appended to the default prompt.)
 
 ---
 

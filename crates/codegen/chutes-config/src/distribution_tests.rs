@@ -24,7 +24,6 @@ fn current_build_is_the_chutes_distribution() {
     assert_eq!(Distribution::CHUTES, Distribution::current());
     for capability in [
         Capability::Telemetry,
-        Capability::ErrorReporting,
         Capability::RemoteControl,
         Capability::Voice,
         Capability::AccountLogin,

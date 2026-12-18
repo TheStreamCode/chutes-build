@@ -165,7 +165,8 @@ impl Default for ClientId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientMode {
-    /// Headless mode (chutes-build agent, chutes-build agent headless): the leader connects to the websocket relay once and forwards messages.
+    /// Legacy headless client mode. This build has no relay-backed headless
+    /// client, so nothing registers with it; kept for wire compatibility.
     Headless,
     /// Stdio mode (chutes-build agent stdio, chutes-build -p): the client sends and receives ACP messages directly via local IPC.
     Stdio,
@@ -501,11 +502,11 @@ pub enum ClientMessage {
 }
 
 /// Reason for a planned leader shutdown, sent with [`ServerMessage::ShuttingDown`].
-/// ## Runtime status | Variant | Emitted today? | Notes | |---------|---------------|-------| | `AutoUpdate` | **Yes** — when `run_auto_update_checker` triggers shutdown | | | `Manual` | **Yes** — default for SIGTERM, test cancellation, all other paths | | | `IdleTimeout` | **No** — reserved for a future idle-timeout feature | |
+/// ## Runtime status | Variant | Emitted today? | Notes | |---------|---------------|-------| | `AutoUpdate` | **Yes** — when the `RelaunchForUpdate` control restarts the leader | | | `Manual` | **Yes** — default for SIGTERM, test cancellation, all other paths | | | `IdleTimeout` | **No** — reserved for a future idle-timeout feature | |
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShutdownReason {
-    /// Leader is shutting down to install a downloaded binary auto-update.
+    /// Leader is shutting down to relaunch onto an updated binary.
     /// Clients should reconnect immediately via `connect_or_spawn`; the new binary is picked up automatically.
     AutoUpdate,
     /// Reserved for a future idle-timeout feature (no active clients for a configurable duration).

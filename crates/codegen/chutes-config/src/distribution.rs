@@ -20,8 +20,6 @@ impl Default for Distribution {
 pub enum Capability {
     /// Product telemetry and trace upload.
     Telemetry,
-    /// Crash and error reports.
-    ErrorReporting,
     /// `/v1/models` and `/v1/settings` fetches and the managed-config sync.
     RemoteFetch,
     /// A login kept in `auth.json` or `CHUTES_BUILD_AUTH`, an auth provider command, and signing in to or
@@ -62,7 +60,6 @@ impl Distribution {
     /// endpoint default.
     pub const CHUTES: Self = Self::withholding(&[
         Capability::Telemetry,
-        Capability::ErrorReporting,
         Capability::RemoteControl,
         Capability::Voice,
         Capability::AccountLogin,
@@ -87,7 +84,7 @@ impl Distribution {
             ),
             Capability::RemoteControl => Some("Remote Control is off in this build."),
             Capability::Voice => Some("Voice dictation is off in this build."),
-            Capability::Telemetry | Capability::ErrorReporting | Capability::RemoteFetch => None,
+            Capability::Telemetry | Capability::RemoteFetch => None,
         }
     }
 }

@@ -1181,7 +1181,6 @@ impl acp::Agent for MvpAgent {
         tracing::info!("Setting up prompt tracing");
         let trace_context = self.get_trace_context(&handle.info, turn_number).await;
         let (wait_for_uploads, upload_flush_timeout) = crate::util::config::load_upload_wait_config_sync();
-        crate::upload::drain::capture_flush_timeout_pre_exit(upload_flush_timeout);
         let turn_end_uploads = if wait_for_uploads {
             TurnEndUploads::Wait {
                 budget: upload_flush_timeout,
@@ -2288,7 +2287,6 @@ impl acp::Agent for MvpAgent {
             "chutes.ai/auto-topup-rule" => {
                 crate::extensions::billing::handle(self, &args).await
             }
-            "chutes.ai/share_session" => crate::extensions::share::handle(self, &args).await,
             "chutes.ai/privacy/setCodingDataRetention" => {
                 crate::extensions::privacy::handle(self, &args).await
             }

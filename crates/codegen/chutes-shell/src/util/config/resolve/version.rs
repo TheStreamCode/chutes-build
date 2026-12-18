@@ -2,7 +2,7 @@ use semver::Version;
 use toml::Value as TomlValue;
 
 /// Machine-readable channel name derived from the GCS stable pointer cache.
-/// Reads `stable_version` from `~/.chutes-build/version.json` (written by the auto-updater) and compares the compiled-in version against it: `Some("alpha")` when the current version is ahead of stable, `Some("stable")` when at or behind stable, `None` when no cached pointer is available (first launch, old cache).
+/// Reads `stable_version` from `~/.chutes-build/version.json` (written by the updater) and compares the compiled-in version against it: `Some("alpha")` when the current version is ahead of stable, `Some("stable")` when at or behind stable, `None` when no cached pointer is available (first launch, old cache).
 /// This is a lightweight duplicate of `chutes_update::channel_name()` for use in `chutes-shell` which cannot depend on `chutes-update`.
 pub(crate) fn channel_name_from_cache() -> Option<&'static str> {
     use std::sync::OnceLock;

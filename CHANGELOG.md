@@ -4,6 +4,34 @@ All notable changes to Chutes Build will be documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `--system-prompt-file` supplies the system prompt override from a file.
+- `--resume=-N` resumes the Nth most recent session in the current directory
+  (`-1` is the most recent), including as the source for `--fork-session`.
+
+### Changed
+
+- The night and day themes use the Chutes paper/ink, copper and pale-blue
+  palette.
+- `chutes-build update` remains the explicit manual update. Automatic update
+  checks, downloads, install prompts and update-triggered restarts have been
+  removed; the legacy opt-out flags and settings remain accepted as no-ops.
+- `chutes-build trace` only writes a local archive. The remote upload branch
+  has been removed; the old `--local` flag is a hidden compatibility no-op.
+
+### Removed
+
+- Product telemetry exporters, remote error reporting, local OTLP tracing
+  export and the external OTel stream. `chutes-otel` now carries only the
+  trace-context helpers.
+- Remote control over the WebSocket relay, session relay sync, public session
+  sharing and the bot-relay protocol bindings. Local ACP transports, `agent
+  stdio`, `agent serve`, leader IPC and `-p` remain.
+- Pre-rebrand CLI aliases for the public API base URL and WebSocket flags.
+
 ## [2.0.11] - 2026-11-08
 
 ### Changed

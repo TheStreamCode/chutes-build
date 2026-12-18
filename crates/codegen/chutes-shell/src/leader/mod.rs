@@ -92,7 +92,7 @@ const SPAWN_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 const SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Passed by [`spawn_leader_subprocess`] to every auto-spawned leader; its
 /// absence in argv marks an externally supervised daemon (never reclaim).
-const RELAY_ON_DEMAND_FLAG: &str = "--relay-on-demand";
+const CLIENT_SPAWNED_FLAG: &str = "--client-spawned";
 /// Same source the leader reports, so adoption compares versions like-for-like.
 const CLIENT_LEADER_VERSION: &str = chutes_version::VERSION;
 /// Max wait for an evicted leader to exit before force-killing (relaunch drain ~5s).
@@ -537,10 +537,10 @@ fn reachable_leader_pids(leaders: &[LeaderDescriptor]) -> Vec<(u32, String)> {
         })
         .collect()
 }
-/// True when the leader was auto-spawned by an interactive client (argv has [`RELAY_ON_DEMAND_FLAG`]). Externally supervised daemons (systemd, devbox supervisors) lack it; killing them drops the host's relay agent, so an unreadable cmdline also counts as not reclaimable.
+/// True when the leader was auto-spawned by an interactive client (argv has [`CLIENT_SPAWNED_FLAG`]). Externally supervised daemons (systemd, devbox supervisors) lack it, so an unreadable cmdline also counts as not reclaimable.
 fn is_policy_reclaimable_leader(pid: u32) -> bool {
     crate::util::process_cmdline_args(pid)
-        .is_some_and(|args| args.iter().any(|arg| arg == RELAY_ON_DEMAND_FLAG))
+        .is_some_and(|args| args.iter().any(|arg| arg == CLIENT_SPAWNED_FLAG))
 }
 /// Best-effort, time-boxed kill of reachable leaders, reclaiming a leader still running after leader mode was disabled by policy (`reason`).
 /// Skips leaders not auto-spawned by interactive clients ([`is_policy_reclaimable_leader`]).
@@ -1461,7 +1461,7 @@ pub async fn connect_or_spawn(
                 if let Err(e) = lock.release() {
                     warn!(error = %e, "Failed to release lock before spawning leader");
                 }
-                spawn_leader_subprocess(env_urls)?;
+                spawn_leader_subprocess()?;
                 let conn = match wait_for_socket_connectable(
                     &sock_path,
                     client_type,
@@ -1628,14 +1628,12 @@ fn open_leader_log(log_path: &Path) -> std::io::Result<std::fs::File> {
 /// Fallback leader RUST_LOG when neither CHUTES_BUILD_LEADER_LOG nor RUST_LOG is set.
 /// Crates that took code out of `chutes_shell` are listed so their events keep reaching the leader log.
 const LEADER_DEFAULT_LOG_DIRECTIVES: &str = "chutes_shell=info,chutes_gateway=info,chutes_config=info,chutes_cloud_config=info,chutes_agent_config=info,chutes_external_agent_migration=info,chutes_login=info,chutes_acp_lib=warn,chutes_mcp=warn";
-fn spawn_leader_subprocess(env_urls: &LeaderEnvUrls) -> Result<u32, ConnectionError> {
+fn spawn_leader_subprocess() -> Result<u32, ConnectionError> {
     let exe = resolve_exe_for_spawn()?;
     let mut cmd = Command::new(exe);
     cmd.arg("agent").arg("leader");
     cmd.arg("--no-exit-on-disconnect");
-    cmd.arg(RELAY_ON_DEMAND_FLAG);
-    cmd.arg("--ws-url").arg(&env_urls.ws_url);
-    cmd.arg("--ws-origin").arg(&env_urls.ws_origin);
+    cmd.arg(CLIENT_SPAWNED_FLAG);
     if let Some(socket) = std::env::var_os(crate::leader::LEADER_SOCKET_ENV) {
         cmd.env(crate::leader::LEADER_SOCKET_ENV, socket);
     }
@@ -1978,7 +1976,7 @@ mod tests {
             chutes_tty_utils::detach_std_command(&mut cmd);
             SpawnedChild(cmd.spawn().expect("spawn test child"))
         };
-        let marked = spawn(&["-c", "sleep 30; true", "sh", RELAY_ON_DEMAND_FLAG]);
+        let marked = spawn(&["-c", "sleep 30; true", "sh", CLIENT_SPAWNED_FLAG]);
         let unmarked = spawn(&["-c", "sleep 30; true", "sh"]);
         assert!(is_policy_reclaimable_leader(marked.0.id()));
         assert!(!is_policy_reclaimable_leader(unmarked.0.id()));

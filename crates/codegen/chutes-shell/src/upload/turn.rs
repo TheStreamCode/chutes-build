@@ -1,4 +1,3 @@
-use super::drain::PendingUploadGuard;
 use crate::session::repo_changes::TraceExportConfig;
 use chutes_workspace::permission::PermissionEvent;
 use futures::FutureExt as _;
@@ -140,7 +139,6 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     use tracing::Instrument;
-    let pending = PendingUploadGuard::register();
     let span = match attach {
         UploadSpanAttach::Child => tracing::Span::current(),
         UploadSpanAttach::Link {
@@ -158,9 +156,9 @@ where
             root
         }
     };
-    tokio::spawn(wrap_upload_task(task_name, pending, fut).instrument(span))
+    tokio::spawn(wrap_upload_task(task_name, fut).instrument(span))
 }
-async fn wrap_upload_task<F>(task_name: &'static str, _pending: PendingUploadGuard, fut: F)
+async fn wrap_upload_task<F>(task_name: &'static str, fut: F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
