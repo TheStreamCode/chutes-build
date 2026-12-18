@@ -12,7 +12,7 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 portable-pty = "0.9"
-process-wrap = { version = "9.0.0", features = ["tokio1", "job-object", "creation-flags"] }
+process-wrap = { version = "10.0.2", features = ["tokio1", "job-object", "creation-flags"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 shlex = { workspace = true }
