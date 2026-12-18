@@ -169,8 +169,12 @@ on them as optional dependencies.
 in 118m40s of a 120-minute budget — binary, strip, smoke test, package, checksum
 and upload all green — and the wall then killed the cache-save step eighty
 seconds later. A cancelled job fails the run, so both publish jobs were skipped.
-The budget is 180 minutes now, sized against the 102-minute slowest build of the
-previous three releases rather than against the fastest.
+The budget is 300 minutes now, sized against GitHub's 360-minute job cap. It was
+180 minutes after the 1.0.3 incident, but the 2.0.12 run still cancelled
+`darwin-arm64` at 180 minutes while compiling the final crates; the other five
+artifacts succeeded and the dependent smoke test and publish jobs were skipped.
+Re-run the failed jobs to reuse retained artifacts; if the build itself needs a
+new dispatch, the 300-minute budget applies.
 
 So when a release "fails", read the *steps*, not the job conclusion. If every
 step that produces an artifact succeeded, nothing is wrong with the code and the
