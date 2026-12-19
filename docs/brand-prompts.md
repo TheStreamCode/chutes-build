@@ -3,7 +3,10 @@
 Status: the maintainer selected the **drop-v3** direction on 2026-12-17. Its
 files live in `assets/chutes/brand/drop-v3/`: horizontal logo, 3D app icon,
 mascot and README hero (16:9 and 2:1). The prompts below remain as the
-recorded brief that produced that round.
+recorded brief that produced that round. On 2026-12-19 a bespoke README cover,
+**readme-v4**, was generated with Gemini Nano Banana 3 through OpenRouter in
+ComfyUI; its art-only base, CSS typography source and fonts live in
+`assets/chutes/brand/readme-v4/`.
 
 Working prompts for a new Chutes Build logo, 3D icon and README hero, written
 2026-12-17 against the current [chutes.ai](https://chutes.ai/) visual language
@@ -74,3 +77,43 @@ and pale-blue accents.
 Site reference values from the live pages: paper `#191e23`, field `#242b31`,
 ink `#f2ede3` in dark mode and warm cream `#f3f0e8` in light mode; copper
 `#e4ae80`, pale blue `#96b4ff`, success `#9ccdad`.
+
+## README cover v4, Nano Banana 3
+
+Generated on 2026-12-19 with Gemini Nano Banana 3 through OpenRouter in ComfyUI,
+at 2K, 16:9, opaque. The model returned a 2720x1530 art-only master. The title,
+eyebrow, tagline, chips and footer are live HTML/CSS vector typography, not
+generated pixels. `hero.html` composes that typography over `hero-art.png`
+using the bundled OFL fonts (Manrope, Instrument Serif, JetBrains Mono); the
+published README asset is the 93-quality WebP render.
+
+```text
+Create a wide premium README hero illustration for Chutes Build, a terminal
+coding agent for the Chutes ecosystem. Use this original mascot: a small
+friendly square terminal with rounded corners, deep-ink body #191e23, a soft
+warm-cream face plate #f3f0e8 across its top with two rounded vertical ink eyes
+and a small curved smile, and a copper-orange prompt chevron with a short
+underscore on its dark screen. The terminal drifts down beneath a wide
+scalloped copper parachute canopy #e4ae80 with fine ink seam lines and thin
+pale-blue #96b4ff cords. Elevated art direction: high-end editorial paper-craft
+in a tactile premium 3D style, warm cream fine-grain paper background #f3f0e8,
+matte cut-paper layers, soft ambient shadows, crisp deep-ink outlines,
+restrained copper and pale-blue accents. Build a tiny clever world at the
+right: a few stacked floating cream file cards, a deep-ink terminal window tile
+with a handful of minimal abstract code lines, a small copper cursor, tiny
+pale-blue code brackets, sparse measuring ticks and registration marks. Leave
+the left 55 percent calm and completely empty as warm cream negative space for
+clean typography to be added later; include only the thin ink rule near the top
+edge of the canvas. Palette strictly #f3f0e8, #191e23, #e4ae80, #96b4ff. No
+text, no letters, no words, no numbers, no logos, no watermarks, no neon, no
+dark background, no glowing holograms, no generic robots. One cohesive
+horizontal composition with generous breathing room, confident editorial
+illustration, crisp at large size.
+```
+
+Cover typography: eyebrow `❯ chutes-build` in JetBrains Mono; two-line
+`Chutes / Build.` title in Manrope 800 with a copper circular period; tagline
+`A Chutes-native terminal coding agent.` in Instrument Serif, second half
+italic; chips `no telemetry`, `no phone-home`, `no self-update`, `Rust`,
+`Apache-2.0`; footer `github.com/TheStreamCode/chutes-build` with
+`Open source · MCP · ACP`.

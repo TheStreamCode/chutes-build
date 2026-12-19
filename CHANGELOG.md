@@ -8,9 +8,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- The README now opens with the drop-v3 brand logo and hero illustration, uses
-  the 3D app icon in the install section and closes with the Drop mascot. The
-  existing TUI screenshot remains in place until a fresh capture replaces it.
+- The README now opens with a custom editorial hero: a paper-craft terminal
+  mascot descending under a copper parachute, paired with the title, tagline
+  and privacy-first differentiators in vector typography. Fresh 2.0.12
+  captures show a real ChutesNight repository tour and both the ChutesNight and
+  ChutesDay welcome screens, replacing the stale 0.1.0 capture.
 
 ## [2.0.12] - 2026-12-18
 

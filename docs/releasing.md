@@ -294,12 +294,12 @@ layout that stays balanced when a line changes — the footer sits in the flow a
 content centres in what is left, rather than against a padding constant that has to
 be re-guessed. And the card is reviewable as a diff.
 
-> [!IMPORTANT]
-> `assets/chutes/screenshot/chutes-build.png` is **stale**: it reads
-> "Chutes Build Beta 0.1.0". The product no longer labels itself Beta — there is a
-> test in `views/welcome` asserting the version badge must not contain "Beta" — and
-> the version is no longer 0.1.0. That screenshot is the README hero image and the
-> source of the social card, so both currently misdescribe the build. Re-capturing it
-> is a maintainer decision — `AGENTS.md` bars agents from touching the asset, and
-> rightly so, since a retouched screenshot would misrepresent the product. After a
-> fresh capture, re-run the script and re-upload the card.
+> [!NOTE]
+> The README screenshots were refreshed from the real 2.0.12 binary on 2026-12-19.
+> `chutes-build.png` is the ChutesNight welcome screen, `chutes-build-day.png` is
+> the ChutesDay welcome screen, and `chutes-build-session.png` is a completed
+> read-only repository tour in ChutesNight. They are native-resolution Windows
+> Terminal captures, cropped to the painted terminal pane only; nothing was
+> recolored, resized or retouched. Run the real binary again when the welcome
+> layout or palette changes, and replace all three captures together. The
+> social card remains a separate CSS design in `assets/chutes/social-preview.html`.

@@ -1,28 +1,27 @@
 # Chutes Build
 
 <p align="center">
-  <img src="assets/chutes/brand/drop-v3/logo/chutes-build-drop-v3.svg" alt="Chutes Build: the drop descending under a copper parachute" width="360">
+  <img src="assets/chutes/brand/readme-v4/chutes-build-hero.webp" alt="Chutes Build: a paper-craft terminal mascot descends under a copper parachute beside file cards and a terminal window; the title reads Chutes Build. A Chutes-native terminal coding agent, with no telemetry, no phone-home, no self-update, Rust and Apache-2.0." width="100%">
 </p>
-
-A Chutes-native terminal coding agent
 
 [![CI](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/chutes-build?logo=npm&color=cb3837)](https://www.npmjs.com/package/chutes-build)
 
-<p align="center">
-  <img src="assets/chutes/brand/drop-v3/readme/chutes-build-hero.png" alt="The Chutes Build drop mascot descending under a copper parachute" width="100%">
-</p>
-
 Chutes Build is a terminal-based AI coding agent for the [Chutes](https://chutes.ai) ecosystem. It runs as a full-screen TUI (terminal user interface) that understands a codebase, edits files, executes shell commands, searches the web, and manages long-running tasks, interactively, headlessly for scripts and CI, or embedded in editors through the Agent Client Protocol (ACP). It is an independent, unofficial fork of [xai-org/grok-build](https://github.com/xai-org/grok-build) with Chutes-native inference, model routing, media and account endpoints, and it is not affiliated with or endorsed by xAI.
 
-![Chutes Build TUI (earlier release capture)](assets/chutes/screenshot/chutes-build.png)
+## Screenshots
+
+<p align="center">
+  <img src="assets/chutes/screenshot/chutes-build-session.png" alt="A real Chutes Build 2.0.12 session in the ChutesNight theme. Asked for a read-only tour of the Atlas Notes repository, the agent reports that it listed one directory and read two files, then summarizes the project and suggests an improvement." width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/chutes/screenshot/chutes-build.png" alt="Chutes Build 2.0.12 welcome screen in the dark ChutesNight theme" width="49%">
+  <img src="assets/chutes/screenshot/chutes-build-day.png" alt="Chutes Build 2.0.12 welcome screen in the light ChutesDay theme" width="49%">
+</p>
 
 ## Install
-
-<p align="right">
-  <img src="assets/chutes/brand/drop-v3/app-icon/chutes-build-drop-3d-1024.png" alt="Chutes Build app icon" width="112">
-</p>
 
 Install the npm launcher, which resolves the native binary for the current platform:
 
@@ -197,10 +196,6 @@ Third-party and vendored code remains under its original licenses:
 - [`third_party/NOTICE`](third_party/NOTICE) is the vendored Mermaid-stack index.
 
 ---
-
-<p align="center">
-  <img src="assets/chutes/brand/drop-v3/mascot/drop-v3.png" alt="Drop, the Chutes Build mascot" width="96">
-</p>
 
 Maintained by [Michael Gasperini (Mikesoft)](https://mikesoft.it).
 If this project is useful to you, consider [sponsoring its maintenance](https://github.com/sponsors/TheStreamCode).

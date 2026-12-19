@@ -57,13 +57,15 @@ keep them stable.
 
 ## Assets and generated files
 
-- `assets/chutes/screenshot/chutes-build.png` is the README screenshot and the
-  source of the social-preview card. Agents must not recolor, resize, re-encode or
-  retouch it — a doctored screenshot misrepresents the product. Replacing it with a
-  **fresh capture** is a maintainer decision, and one that is currently pending: the
-  image reads "Chutes Build Beta 0.1.0", while `views/welcome` has a test asserting
-  the badge must not contain "Beta". After any re-capture, run
-  `python scripts/social_preview.py` and re-upload the card.
+- `assets/chutes/screenshot/` holds real captures of the 2.0.12 CLI:
+  `chutes-build.png` (ChutesNight welcome), `chutes-build-day.png` (ChutesDay
+  welcome) and `chutes-build-session.png` (a completed ChutesNight session), all
+  1400x840. Agents must not recolor, resize, re-encode or retouch screenshots: a
+  doctored screenshot misrepresents the product. Refresh them by capturing the
+  real binary, using English UI copy and no real user data; the README shows all
+  three. The social preview is a separate CSS design in
+  `assets/chutes/social-preview.html`, rendered by `python scripts/social_preview.py`;
+  uploading it stays manual.
 - `docs/ascii-logo-concepts.html` and `docs/chutes-build-promo.html` are design
   sources, not runtime dependencies.
 - The root `Cargo.toml`, `Cargo.lock`, `THIRD-PARTY-NOTICES`, and `SOURCE_REV`
