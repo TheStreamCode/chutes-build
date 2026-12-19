@@ -141,6 +141,20 @@ impl Agent {
         self.tool_bridge.tool_definitions().await
     }
 
+    /// Built-in tool definitions after the session's progressive-disclosure
+    /// filter. Without a disclosure catalog this is the full registered set.
+    pub async fn exposed_tool_definitions(&self) -> Vec<ToolDefinition> {
+        let definitions = self.tool_bridge.tool_definitions().await;
+        if let Some(catalog) = self
+            .tool_bridge
+            .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+            .await
+        {
+            return catalog.exposed_definitions(definitions);
+        }
+        definitions
+    }
+
     /// Backend-hosted tools that should be included in API requests.
     /// These are sent as native types (e.g., `rs::Tool::WebSearch`) and executed server-side by the agentic sampler.
     pub fn hosted_tools(&self) -> &[HostedTool] {

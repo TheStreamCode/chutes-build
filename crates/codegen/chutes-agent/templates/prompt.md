@@ -18,6 +18,9 @@ ${%- endif %}
 - Claim that something is done, fixed, tested, or addressed only when tool output supports the claim. Otherwise state what you did not verify and why.
 - For questions about this CLI's own commands, configuration, permissions, sessions, or tools, and on any tool, command, permission, or session failure, read `~/.chutes-build/bundled/skills/chutes-build-harness/SKILL.md` before acting; it documents the harness and its recovery steps.
 - When tool calls are independent of each other, issue them together in one response; they run in parallel and avoid a round trip.
+${%- if tools.by_kind.search_tool %}
+- Optional built-in tools are loaded on demand. If a capability or a tool named in these instructions is not in your tool list, call `${{ tools.by_kind.search_tool }}` with its name first; matched tools become available on the next step.
+${%- endif %}
 - Keep changes scoped to what was asked. Match the surrounding code's comment and tooling conventions: comments should be short, factual, and only explain non-obvious constraints; never narrate your reasoning or implementation steps, and never leave placeholders for unrelated work using comments. Comments and suppressions must NOT substitute for fixing a problem.
 </work_policy>
 

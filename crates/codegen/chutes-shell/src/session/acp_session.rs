@@ -2055,6 +2055,9 @@ mod tool_call_telemetry_tests;
 #[path = "acp_session_tests/tool_definitions_artifact_tests.rs"]
 mod tool_definitions_artifact_tests;
 #[cfg(test)]
+#[path = "acp_session_tests/tool_disclosure_tests.rs"]
+mod tool_disclosure_tests;
+#[cfg(test)]
 #[path = "acp_session_tests/tool_layer_images_bridge_tests.rs"]
 mod tool_layer_images_bridge_tests;
 #[cfg(test)]

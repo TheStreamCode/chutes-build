@@ -97,10 +97,23 @@ are shadowable by user or repository skills, so this is the complete fixed-cost
 increase, paid back on any turn that avoids a tool round trip or an unnecessary
 web search.
 
+Workstream 2 increment (2026-12-19): progressive built-in tool disclosure is
+in place. The default token-budget harness exposes 16 tools / 5,795 estimated
+tokens from a full built-in catalog of 28 tools / 9,663 estimated tokens;
+browser, scheduler, update_goal, Context7, OCR and media tools are deferred.
+`search_tool` searches those built-ins alongside MCP, marks matched deferred
+tools loaded, and appends them after the stable core schema on the next model
+step (including within the same turn). The core schema stays in its original
+order, the full registry and permissions are unchanged, and loaded names are
+re-seeded from restored history. Workflow, task and monitor remain exposed
+because prompt and reminder text names them directly. The task benchmark
+corpus cannot yet attribute a real TTFT change to this increment; that
+measurement remains follow-up work.
+
 No model, reasoning level, validation evidence, or answer-quality setting is
 reduced by these changes. The full task benchmark corpus, capability-scoped
-schema loading, content-hash context reuse, structured conversation deltas, and
-release gate remain follow-up work; the targets below are not claimed as
+tool-result budgets, content-hash context reuse, structured conversation
+deltas, and the release gate remain follow-up work; the targets below are not claimed as
 achieved yet.
 
 Run the implemented micro-benchmark locally with:

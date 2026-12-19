@@ -8,6 +8,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Optional built-in tools are now loaded on demand through `search_tool`, which
+  cuts the default exposed catalog from 9,663 to 5,795 estimated tokens across
+  16 tools. Core tools, the full registry and permissions are unchanged.
 - The README now opens with a custom editorial hero: a paper-craft terminal
   mascot descending under a copper parachute, paired with the title, tagline
   and privacy-first differentiators in vector typography. Fresh 2.0.12

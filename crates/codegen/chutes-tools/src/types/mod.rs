@@ -23,6 +23,7 @@ mod source_summary_tests;
 pub mod template_renderer;
 pub mod tool;
 pub mod tool_call_origin;
+pub mod tool_disclosure;
 pub mod tool_index;
 pub mod tool_io;
 pub mod tool_metadata;

@@ -114,6 +114,11 @@ Single-purpose tools ship with a pinned default chute, overridable per call.
 `generate_media` instead resolves the model name against the live catalog, so
 new image and speech chutes work with no client update.
 
+Some optional built-in tools, including media, OCR, browser, scheduler and
+Context7 tools, are deferred from the initial tool list. If one is not listed,
+call `search_tool` with its name first; matched built-ins become available on
+the next model step and are then called directly.
+
 | Capability | Tool | Default |
 |---|---|---|
 | Image OCR (verbatim) | `ocr_page` | `google/gemma-4-31B-turbo-TEE` vision model |

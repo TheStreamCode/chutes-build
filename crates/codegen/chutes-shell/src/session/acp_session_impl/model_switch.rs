@@ -298,6 +298,12 @@ impl SessionActor {
             new_agent_type = %new_agent_name,
             "handle_rebuild_agent_for_definition: rebuilding harness"
         );
+        let previous_catalog = {
+            let bridge = self.agent.borrow().tool_bridge().clone();
+            bridge
+                .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+                .await
+        };
         let new_agent = self
             .rebuild_spec
             .build_agent(definition, system_prompt_label)
@@ -313,6 +319,19 @@ impl SessionActor {
                     "rebuild_agent: build failed for agent_type={new_agent_name}: {e}"
                 ))
             })?;
+        if let Some(previous) = previous_catalog {
+            let bridge = new_agent.tool_bridge().clone();
+            if let Some(mut catalog) = bridge
+                .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+                .await
+            {
+                catalog.mark_loaded_from_history(previous.loaded_names());
+                if previous.is_loading_disabled() {
+                    catalog.disable_loading();
+                }
+                bridge.update_resource(catalog).await;
+            }
+        }
         let new_system_prompt = new_agent.system_prompt().to_string();
         let mut new_prompt_context = new_agent.prompt_context().clone();
         new_prompt_context.normalize_for_persistence();

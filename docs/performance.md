@@ -37,11 +37,14 @@ conditions.
 
 ## Fixed costs Chutes Build controls
 
-- Tool catalog: 10,239 estimated tokens across 29 tools after the 2.0.3 compact
-  schema export (was 11,573 in 2.0.2). `browser`, `extract_document`,
-  `generate_media`, and `scheduler_create` export their canonical schemas with
-  nested `description`/`examples` fields removed; dispatch still validates
-  against the full schema.
+- Tool catalog: 16 exposed tools / 5,795 estimated tokens in the default
+  token-budget harness, from a full built-in catalog of 28 tools / 9,663
+  estimated tokens. Optional built-ins (browser, media, schedulers, Context7
+  and update_goal) are deferred until `search_tool` finds them; loaded tools
+  are appended to the next model step. The 2.0.3 compact schema export still
+  removes nested `description`/`examples` fields for `browser`,
+  `generate_media` and `scheduler_create`; dispatch still validates against
+  the full schema.
 - System prompt: 2,311 estimated tokens, including the Chutes platform map and
   the work-policy batching rule. Full platform knowledge is a bundled skill
   loaded on demand, not fixed prompt text.
@@ -52,10 +55,10 @@ conditions.
   transport prewarm, and an HTTP/1.1 fallback. Prompt/tool prefixes are stable
   across turns so Chutes prompt caching can discount cache reads.
 
-The remaining target is capability-scoped tool disclosure: keep the full
-catalog locally but advertise only the tools a task needs, with details loaded
-on demand. `docs/token-efficiency-plan.md` tracks the measurements and the
-related workstreams.
+Capability-scoped disclosure now covers the optional built-ins while keeping
+the full registry and its permissions intact. Workflow, task and monitor stay
+exposed because prompt and reminder text names them directly. The remaining
+token-efficiency workstreams are tracked in `docs/token-efficiency-plan.md`.
 
 ## Reading the result
 

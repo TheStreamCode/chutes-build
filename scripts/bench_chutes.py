@@ -72,6 +72,7 @@ def measure_once(args: argparse.Namespace, api_key: str) -> dict:
     characters = 0
     prompt_tokens = None
     completion_tokens = None
+    cached_prompt_tokens = None
 
     try:
         with urllib.request.urlopen(build_request(args, api_key), timeout=180) as response:
@@ -90,6 +91,9 @@ def measure_once(args: argparse.Namespace, api_key: str) -> dict:
                 usage = event.get("usage") or {}
                 prompt_tokens = usage.get("prompt_tokens", prompt_tokens)
                 completion_tokens = usage.get("completion_tokens", completion_tokens)
+                details = usage.get("prompt_tokens_details") or {}
+                if details.get("cached_tokens") is not None:
+                    cached_prompt_tokens = details["cached_tokens"]
                 for choice in event.get("choices") or []:
                     delta = choice.get("delta") or {}
                     text = delta.get("content")
@@ -120,6 +124,7 @@ def measure_once(args: argparse.Namespace, api_key: str) -> dict:
         "characters": characters,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
+        "cached_prompt_tokens": cached_prompt_tokens,
     }
 
 
@@ -143,6 +148,12 @@ def main() -> int:
         results.append(result)
 
     ok = [result for result in results if result.get("status") == 200 and result.get("ttft_ms")]
+    prompt_values = [r["prompt_tokens"] for r in ok if r.get("prompt_tokens") is not None]
+    cached_values = [
+        r["cached_prompt_tokens"]
+        for r in ok
+        if r.get("cached_prompt_tokens") is not None
+    ]
     summary = {
         "model": args.model,
         "runs": args.runs,
@@ -152,6 +163,8 @@ def main() -> int:
         "total_median_ms": statistics.median([r["total_ms"] for r in ok]) if ok else None,
         "chunks_median": statistics.median([r["chunks"] for r in ok]) if ok else None,
         "characters_median": statistics.median([r["characters"] for r in ok]) if ok else None,
+        "prompt_tokens_median": statistics.median(prompt_values) if prompt_values else None,
+        "cached_prompt_tokens_median": statistics.median(cached_values) if cached_values else None,
     }
     print(json.dumps({"summary": summary, "runs": results}, indent=2))
     return 0 if ok else 1

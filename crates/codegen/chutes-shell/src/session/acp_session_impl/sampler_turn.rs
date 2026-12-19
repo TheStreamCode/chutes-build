@@ -428,11 +428,17 @@ impl SessionActor {
         let bridge = self.agent.borrow().tool_bridge().clone();
 
         // Local mode: tool search is always enabled
-        let defs = if self.mcp_file_forms_hidden().await {
+        let mut defs = if self.mcp_file_forms_hidden().await {
             bridge.tool_definitions_builtins_only_inline_mcp().await
         } else {
             bridge.tool_definitions_builtins_only().await
         };
+        if let Some(catalog) = bridge
+            .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+            .await
+        {
+            defs = catalog.exposed_definitions(defs);
+        }
 
         let plan_active = self.plan_mode.lock().is_active();
         filter_cursor_tools_by_plan_mode(defs, plan_active)

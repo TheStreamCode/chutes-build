@@ -237,7 +237,7 @@ From the modal you can:
 
 The model has access to two built-in tools for working with MCP servers:
 
-- `search_tool` — Discover available integration tools across all enabled MCP servers. Use this to find tools by name or description.
+- `search_tool` — Discover available integration tools across all enabled MCP servers. It also searches optional built-in tools that are not in the initial tool list; matched built-ins are enabled for the next model step and are then called directly. Use it to find tools by name or description.
 - `use_tool` — Call an integration tool discovered via `search_tool`. Specify the fully-qualified tool name (e.g., `github__create_issue`).
 
 ---

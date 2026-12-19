@@ -251,12 +251,20 @@ implementation survived and not one tool was callable.
   the session runs under does not exist as far as the model is concerned. The
   presets also decide *which* sessions get it: the read-only `explore` and `plan`
   toolsets carry the documentation lookups and nothing heavier.
-- `chutes-agent::builder` — `ensure_chutes_tools` covers agents whose toolset
-  came from a config file rather than a preset, and the lazy pair
-  (`take_lazy_chutes_tools` / `register_lazy_chutes_tools`) moves these tools off
-  the per-turn schema list while registering them on the bridge so `use_tool` can
-  still call them. Both halves or neither: taking them off the list without
-  registering them deletes the feature silently.
+- `chutes-agent::builder` — assembles the session toolset and, after
+  finalization, installs a `BuiltinToolCatalog` resource when `search_tool` is
+  present. The catalog records which optional built-ins are deferred; the full
+  registry, permission metadata and dispatch stay unchanged.
+
+Progressive built-in disclosure is separate from MCP search. `search_tool`
+searches the catalog alongside MCP tools, returns matched built-in names and
+marks deferred matches loaded; `use_tool` remains MCP-only. The shell filters
+definitions in `prepare_tool_definitions_inner` using `exposed_definitions`
+(core tools first in their original order, loaded tools appended), and the turn
+loop recomputes them after each model step so a load takes effect in the same
+turn. Mirror forks keep their inherited schema verbatim, and restored history
+re-seeds loaded tools. `workflow`, `task` and `monitor` stay exposed because
+prompt and reminder text names them directly.
 
 `config::tests::chutes_ecosystem_tools_are_in_the_default_toolsets` and
 `legacy_imagine_tools_are_not_advertised` guard this. They exist because a tool's

@@ -28,6 +28,7 @@ pub fn loop_schedule_instruction(args: &str) -> String {
          - Only a short status comes back here, so say what that status must contain.";
     format!(
         "# /loop -- schedule a recurring prompt\n\n\
+         If scheduler_create or scheduler_delete is not in your tool list, call search_tool with query \"scheduler\" first; the scheduler tools become available on the next step.\n\n\
          Turn the input below into a scheduler_create call. {fire_context}\n\
          - Say what one fire does and when it bails: \"if still pending, report one line and\n\
            stop.\" A fire must not poll inline.\n\
@@ -161,7 +162,8 @@ fn looks_like_media_model_id(token: &str) -> bool {
 }
 
 fn imagine_model_list_instruction() -> String {
-    "Call list_media_models with kind \"image\" and limit 20, then present the available image models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no image model is currently available and that image generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/imagine <description>` lets the tool pick an available model automatically, `/imagine <model> <description>` chooses one of the listed models, and `/imagine --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one.".to_owned()
+    "If list_media_models is not in your tool list, call search_tool with query \"media\" first; it becomes available on the next step.\n\n\
+     Call list_media_models with kind \"image\" and limit 20, then present the available image models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no image model is currently available and that image generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/imagine <description>` lets the tool pick an available model automatically, `/imagine <model> <description>` chooses one of the listed models, and `/imagine --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one.".to_owned()
 }
 
 fn image_model_clause(model: &Option<String>) -> String {
@@ -185,7 +187,8 @@ pub fn imagine_instruction(args: &str) -> String {
         return imagine_model_list_instruction();
     };
     format!(
-        "Call the generate_media tool immediately with kind \"image\", passing the user's prompt below \
+        "If generate_media or list_media_models is not in your tool list, call search_tool with query \"media\" first; they become available on the next step.\n\n\
+         Call the generate_media tool immediately with kind \"image\", passing the user's prompt below \
          verbatim as `prompt` — do not rewrite, embellish, or expand it. {model_clause}\
          If you need alternatives, call list_media_models with kind \"image\" first. \
          Report generate_media's final error verbatim instead of retrying blindly. \
@@ -214,6 +217,7 @@ pub fn goal_instruction(objective: &str) -> String {
     format!(
         "# /goal -- pursue an objective\n\n\
          A goal has been set: {objective}\n\n\
+         If update_goal is not in your tool list, call search_tool with query \"update_goal\" first; it becomes available on the next step.\n\n\
          Work directly on this goal and carry it as far as you can. Deliver \
          everything the user asked for yourself: no follow-up questions, no \
          manual steps left for the user. If the conversation continues, keep \
@@ -243,6 +247,7 @@ mod tests {
         let text = imagine_instruction("a golden sunset");
         assert!(text.contains("a golden sunset"));
         assert!(text.contains("generate_media"));
+        assert!(text.contains("search_tool"));
         assert!(text.contains("Omit `model`"));
         assert!(!text.contains("image_gen"));
     }
@@ -251,6 +256,7 @@ mod tests {
     fn imagine_instruction_lists_models_when_empty() {
         let text = imagine_instruction("");
         assert!(text.contains("list_media_models"));
+        assert!(text.contains("search_tool"));
         assert!(!text.contains("generate_media"));
         assert!(text.contains("count 0"));
         assert!(text.contains("no image model is currently available"));
@@ -294,6 +300,7 @@ mod tests {
             text.contains("detached background subagent"),
             "every fire is detached, and the stored prompt must be told so"
         );
+        assert!(text.contains("search_tool"));
     }
 
     #[test]
@@ -301,6 +308,7 @@ mod tests {
         let text = goal_instruction("ship the widget");
         assert!(text.contains("ship the widget"));
         assert!(text.contains("update_goal(completed: true"));
+        assert!(text.contains("search_tool"));
         assert!(text.contains("blocked_reason"));
         assert!(
             !text.contains("system-reminder"),

@@ -1119,6 +1119,12 @@ impl AgentBuilder {
         }
         let use_backend_search = self.backend_search;
         let web_search_enabled = self.web_search_config.is_enabled();
+        let deferred_client_names: std::collections::HashSet<String> = tool_config
+            .tools
+            .iter()
+            .filter(|tool| crate::tool_disclosure::is_deferred_tool_id(&tool.id))
+            .map(|tool| tool.resolve_client_name(short_tool_name(&tool.id)))
+            .collect();
         let (tool_registry_timer, tool_registry_span) = build_await_step!("tool_registry");
         let tool_bridge = ToolBridge::finalize_builder(
             tool_bridge_builder,
@@ -1153,6 +1159,20 @@ impl AgentBuilder {
         .await
         .map_err(|e| AgentBuildError::ToolError(e.to_string()))?;
         drop(tool_registry_timer);
+        if tool_bridge
+            .tool_for_kind(ToolKind::SearchTool)
+            .await
+            .is_some()
+            && !deferred_client_names.is_empty()
+        {
+            let definitions = tool_bridge.tool_definitions_builtins_only().await;
+            let catalog =
+                chutes_tools::types::tool_disclosure::BuiltinToolCatalog::from_definitions(
+                    &definitions,
+                    |name| deferred_client_names.contains(name),
+                );
+            tool_bridge.update_resource(catalog).await;
+        }
         if let Some(access) = self.memory_v2_access.clone() {
             tool_bridge.update_resource(access).await;
         }
@@ -2369,38 +2389,136 @@ mod tests {
     #[tokio::test]
     async fn tool_catalog_token_budget() {
         let agent = build_with_tools(vec![], vec![]).await;
-        let mut rows: Vec<(String, u64)> = agent
-            .tool_definitions()
-            .await
-            .into_iter()
-            .map(|def| {
-                let definition = serde_json::to_string_pretty(&def).expect("serializable");
-                let tokens = chutes_token_estimation::estimate_tokens(&definition);
-                (def.function.name.clone(), tokens as u64)
-            })
-            .collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let total: u64 = rows.iter().map(|(_, t)| t).sum();
-        for (name, tokens) in &rows {
+        let full_defs = agent.tool_definitions().await;
+        let exposed_defs = agent.exposed_tool_definitions().await;
+        let rows_for = |defs: &[chutes_tools::types::definition::ToolDefinition]| {
+            let mut rows: Vec<(String, u64)> = defs
+                .iter()
+                .map(|def| {
+                    let definition = serde_json::to_string_pretty(&def).expect("serializable");
+                    let tokens = chutes_token_estimation::estimate_tokens(&definition);
+                    (def.function.name.clone(), tokens as u64)
+                })
+                .collect();
+            rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            rows
+        };
+        let full_rows = rows_for(&full_defs);
+        let exposed_rows = rows_for(&exposed_defs);
+        let full_total: u64 = full_rows.iter().map(|(_, t)| t).sum();
+        let exposed_total: u64 = exposed_rows.iter().map(|(_, t)| t).sum();
+        let full_names: std::collections::HashSet<&str> =
+            full_rows.iter().map(|(name, _)| name.as_str()).collect();
+        for (name, tokens) in &exposed_rows {
             println!("{tokens:>6}  {name}");
         }
-        println!("{:>6}  TOTAL ({} tools)", total, rows.len());
-        // 2.0.2 gates `send_feedback` on the telemetry capability, so the Chutes
-        // build advertises 29 tools / 11,573 estimated tokens (was 30 / 12,784).
-        // 2.0.3 re-ports compact schema export for browser, generate_media,
-        // and scheduler_create: nested descriptions/examples are
-        // dropped from the model-facing copy while dispatch still validates the
-        // canonical schema, dropping the catalog to 10,239 estimated tokens.
-        // 2.0.3 also advertises ocr_page in every ecosystem toolset (it was
-        // registered but never offered), which adds its 278-token schema:
-        // 30 tools / 10,517 estimated tokens.
-        assert!(
-            total <= 10_600,
-            "tool catalog grew to {total} estimated tokens across {} tools \
-             (ceiling 10600, baseline 10517) — deduplicate or justify the growth",
-            rows.len()
+        println!(
+            "{:>6}  EXPOSED ({} tools); full catalog: {} tools / {full_total} estimated tokens",
+            exposed_total,
+            exposed_rows.len(),
+            full_rows.len()
         );
+        assert!(
+            exposed_total <= 5_800,
+            "exposed tool catalog grew to {exposed_total} estimated tokens across {} tools",
+            exposed_rows.len()
+        );
+        assert_eq!(
+            exposed_rows.len(),
+            16,
+            "expected the 16-tool core catalog in this harness"
+        );
+        let exposed_names: std::collections::HashSet<&str> =
+            exposed_rows.iter().map(|(name, _)| name.as_str()).collect();
+        let deferred_names: Vec<&str> = crate::tool_disclosure::DEFERRED_TOOL_IDS
+            .iter()
+            .map(|id| short_tool_name(id))
+            .collect();
+        let deferred_in_full: Vec<&str> = deferred_names
+            .iter()
+            .copied()
+            .filter(|name| full_names.contains(name))
+            .collect();
+        assert_eq!(deferred_in_full.len(), 12);
+        for name in &deferred_in_full {
+            assert!(
+                !exposed_names.contains(name),
+                "deferred tool {name} must not be exposed by default"
+            );
+        }
+        for name in &full_names {
+            if !exposed_names.contains(name) {
+                assert!(
+                    deferred_in_full.contains(name),
+                    "unexpected tool {name} hidden from the exposed catalog"
+                );
+            }
+        }
     }
+
+    #[tokio::test]
+    async fn deferred_tools_load_on_demand_without_reordering_core() {
+        let agent = build_with_tools(vec![], vec![]).await;
+        let before: Vec<String> = agent
+            .exposed_tool_definitions()
+            .await
+            .into_iter()
+            .map(|definition| definition.function.name)
+            .collect();
+        assert!(!before.iter().any(|name| name == "browser"));
+
+        let mut catalog = agent
+            .tool_bridge()
+            .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+            .await
+            .expect("default toolset installs a disclosure catalog");
+        let matches = catalog.search_and_load("browser", 5);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].tool_name, "browser");
+        agent.tool_bridge().update_resource(catalog).await;
+
+        let after: Vec<String> = agent
+            .exposed_tool_definitions()
+            .await
+            .into_iter()
+            .map(|definition| definition.function.name)
+            .collect();
+        assert_eq!(&after[..before.len()], before.as_slice());
+        assert_eq!(after.last().map(String::as_str), Some("browser"));
+        assert_eq!(after.len(), before.len() + 1);
+    }
+
+    #[tokio::test]
+    async fn search_tool_bridge_call_enables_deferred_tool() {
+        let agent = build_with_tools(vec![], vec![]).await;
+        let before: std::collections::HashSet<String> = agent
+            .exposed_tool_definitions()
+            .await
+            .into_iter()
+            .map(|definition| definition.function.name)
+            .collect();
+        assert!(!before.contains("browser"));
+
+        agent
+            .tool_bridge()
+            .call(
+                "search_tool",
+                serde_json::json!({"query": "browser", "limit": 5}),
+                "call-disclosure-1",
+            )
+            .await
+            .expect("search_tool must dispatch through the real tool bridge");
+
+        let after: std::collections::HashSet<String> = agent
+            .exposed_tool_definitions()
+            .await
+            .into_iter()
+            .map(|definition| definition.function.name)
+            .collect();
+        assert!(after.contains("browser"));
+        assert_eq!(after.len(), before.len() + 1);
+    }
+
     async fn session_clamp_tool_names(
         own_tools: Vec<String>,
         session_allow: Vec<String>,

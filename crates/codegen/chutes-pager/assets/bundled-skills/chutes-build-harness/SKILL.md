@@ -50,12 +50,15 @@ Planning and delegation: `todo_write`, plan mode, `spawn_subagent` and
 `get_command_or_subagent_output`, `workflow` for Rhai scripts (including
 `/deep-research`), `ask_user_question` for genuine blocking decisions.
 Knowledge: `skill` loads a skill such as this one; `search_tool` and `use_tool`
-reach MCP servers; `web_search` uses a direct public provider because the
+reach MCP servers, and `search_tool` also loads deferred built-in tools such as
+browser, media, schedulers and Context7; loaded built-ins are called directly on
+the next step. `web_search` uses a direct public provider because the
 Chutes router has no Responses API; `web_fetch` retrieves a URL.
 Chutes ecosystem: `generate_media` (image, speech; omit `model`
 to auto-select, or list/describe first), `list_media_models`,
 `describe_media_model`, `ocr_page`, `transcribe_audio`. `browser` drives a
-local Chrome/Edge session when configured.
+local Chrome/Edge session when configured. If one of these built-ins is not in
+your tool list, call `search_tool` with its name first.
 
 ## Permissions and safety
 

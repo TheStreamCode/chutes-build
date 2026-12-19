@@ -90,7 +90,9 @@ declared text field, validates the payload locally, and saves outputs inside the
 workspace. `/imagine [model] <prompt>` routes through it; omit the model to
 auto-select an available one, or provide one to choose explicitly.
 `list_media_models` and `describe_media_model` expose the live list and exact
-schema.
+schema. These media and OCR built-ins may be deferred from the initial tool
+list; if one is not listed, call `search_tool` with its name first, then call
+the built-in directly on the next step.
 
 ## OCR and speech
 

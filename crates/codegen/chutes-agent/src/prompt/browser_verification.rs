@@ -6,6 +6,7 @@ pub const USER_RULE: &str = "\
 When implementing or fixing anything in a web application (UI, layout, styling, routing, client state, or rendered data), verify your work in the browser before declaring the task complete.
 
 **Use this verification workflow:**
+- If browser tools are not in your tool list, call `search_tool` with query \"browser\" first; browser tools become available on the next step.
 - Open the app with the available browser tools and exercise the changed feature end to end the way a real user would: click, type, submit, navigate.
 - A single render screenshot of the changed screen is NOT verification. Confirm behavior, not just appearance.
 - Check every page and route that shares the state, data, or components you touched. Application state must stay consistent across pages: if you changed how state is written or derived, verify the other surfaces that read it.

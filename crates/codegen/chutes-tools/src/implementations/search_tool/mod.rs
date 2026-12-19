@@ -1,4 +1,4 @@
-//! `search_tool` — discover MCP tools via BM25 keyword search.
+//! `search_tool` — discover MCP tools and optional built-in tools by keyword.
 
 pub mod types;
 
@@ -215,8 +215,8 @@ impl crate::types::tool_metadata::ToolMetadata for SearchTool {
     }
 
     fn description_template(&self) -> &str {
-        "Search for MCP tools by keyword and retrieve their input schemas.\n\n\
-         If status is \"partial\", some servers may still be connecting."
+        "Search MCP tools and optional built-in tools by keyword. MCP results include the input schema for use_tool. A built-in tool marked enabled becomes available on the next model step; call it directly.\n\n\
+         If status is \"partial\", some MCP servers may still be connecting."
     }
 }
 
@@ -253,8 +253,21 @@ impl chutes_tool_runtime::Tool for SearchTool {
     ) -> Result<ToolOutput, chutes_tool_runtime::ToolError> {
         use crate::types::tool_metadata::shared_resources;
         let resources = shared_resources(&ctx)?;
-
-        let Some(tool_index) = resources.lock().await.get::<ToolIndex>().cloned() else {
+        let limit = input.limit.unwrap_or(5) as usize;
+        let (tool_index, builtin_matches, has_builtin_catalog) = {
+            let mut resources = resources.lock().await;
+            let tool_index = resources
+                .get::<ToolIndex>()
+                .cloned()
+                .map(|index| index.0.clone());
+            let (builtin_matches, has_builtin_catalog) =
+                match resources.get_mut::<crate::types::tool_disclosure::BuiltinToolCatalog>() {
+                    Some(catalog) => (catalog.search_and_load(&input.query, limit), true),
+                    None => (Vec::new(), false),
+                };
+            (tool_index, builtin_matches, has_builtin_catalog)
+        };
+        if tool_index.is_none() && !has_builtin_catalog {
             return Ok(ToolOutput::Text(
                 serde_json::to_string_pretty(&serde_json::json!({
                     "results": [],
@@ -264,11 +277,16 @@ impl chutes_tool_runtime::Tool for SearchTool {
                 .unwrap()
                 .into(),
             ));
+        }
+        let mcp_available = tool_index.is_some();
+        let snapshot = match tool_index {
+            Some(tool_index) => tool_index.search_snapshot(&input.query, limit),
+            None => crate::types::tool_index::SearchSnapshot {
+                results: Vec::new(),
+                total_hidden_tools: 0,
+                is_ready: true,
+            },
         };
-        let tool_index = tool_index.0.clone();
-
-        let limit = input.limit.unwrap_or(5) as usize;
-        let snapshot = tool_index.search_snapshot(&input.query, limit);
 
         // Event: search_tool.search (telemetry — before grouping)
         let all_results_json: Vec<serde_json::Value> = snapshot
@@ -321,25 +339,59 @@ impl chutes_tool_runtime::Tool for SearchTool {
         };
         let note = if !snapshot.is_ready {
             Some("Some MCP servers are still connecting. Results may be incomplete.")
-        } else if snapshot.total_hidden_tools == 0 && result_groups.is_empty() {
+        } else if result_groups.is_empty() && builtin_matches.is_empty() {
             // Ready but empty: help distinguish "MCP not set up / inheritance
             // off" from a query that simply matched nothing. Wording is
             // source-agnostic: search_tool runs in parent and subagent sessions.
-            Some(
-                "No MCP tools are available in this session. Connect MCP servers here, or if this is a subagent, check the agent's mcpInheritance.",
-            )
+            if !mcp_available {
+                Some("No tools matched the query. Try a tool name or a shorter keyword.")
+            } else if snapshot.total_hidden_tools == 0 {
+                Some(
+                    "No MCP tools are available in this session. Connect MCP servers here, or if this is a subagent, check the agent's mcpInheritance.",
+                )
+            } else {
+                None
+            }
         } else {
             None
         };
 
-        let response = serde_json::json!({
+        let mut response = serde_json::json!({
             "results": result_groups,
             "total_hidden_tools": snapshot.total_hidden_tools,
             "status": status,
             "note": note,
         });
+        if !builtin_matches.is_empty() {
+            let builtin_tools: Vec<serde_json::Value> = builtin_matches
+                .iter()
+                .map(|builtin| {
+                    serde_json::json!({
+                        "tool_name": builtin.tool_name,
+                        "description": truncate_description(&builtin.description),
+                        "status": builtin.status.as_str(),
+                    })
+                })
+                .collect();
+            if let Some(object) = response.as_object_mut() {
+                object.insert(
+                    "builtin_tools".to_owned(),
+                    serde_json::Value::Array(builtin_tools),
+                );
+                if builtin_matches.iter().any(|builtin| {
+                    builtin.status == crate::types::tool_disclosure::BuiltinToolMatchStatus::Enabled
+                }) {
+                    object.insert(
+                        "builtin_note".to_owned(),
+                        serde_json::json!(
+                            "Built-in tools marked enabled are now available; call them directly on your next step."
+                        ),
+                    );
+                }
+            }
+        }
 
-        let result_count = snapshot.results.len();
+        let result_count = snapshot.results.len() + builtin_matches.len();
         let content = serde_json::to_string_pretty(&response).unwrap();
         Ok(ToolOutput::SearchTool(SearchToolOutput {
             result_count,
@@ -477,6 +529,146 @@ mod tests {
             !note.contains("parent session"),
             "must not assume a parent session (tool is shared with top-level sessions), got: {note}"
         );
+    }
+
+    fn builtin_catalog() -> crate::types::tool_disclosure::BuiltinToolCatalog {
+        use crate::types::definition::ToolDefinition;
+        let definitions = [
+            ToolDefinition::function(
+                "read_file",
+                Some("Read a file from the workspace"),
+                serde_json::json!({"type": "object", "properties": {}}),
+            ),
+            ToolDefinition::function(
+                "browser",
+                Some("Control a local Chrome session, navigate pages, click and screenshot"),
+                serde_json::json!({"type": "object", "properties": {}}),
+            ),
+            ToolDefinition::function(
+                "generate_media",
+                Some("Generate an image from a prompt"),
+                serde_json::json!({"type": "object", "properties": {}}),
+            ),
+        ];
+        crate::types::tool_disclosure::BuiltinToolCatalog::from_definitions(&definitions, |name| {
+            name != "read_file"
+        })
+    }
+
+    #[tokio::test]
+    async fn search_tool_loads_builtin_without_an_mcp_index() {
+        let resources = crate::types::resources::Resources::default().into_shared();
+        resources.lock().await.insert(builtin_catalog());
+        let mut ctx =
+            chutes_tool_runtime::ToolCallContext::new(chutes_tool_protocol::ToolCallId::new_v7());
+        ctx.extensions.insert(resources.clone());
+
+        let output = SearchTool
+            .run(
+                ctx,
+                SearchToolInput {
+                    query: "browser".into(),
+                    limit: Some(5),
+                },
+            )
+            .await
+            .unwrap();
+        let ToolOutput::SearchTool(output) = output else {
+            panic!("expected search tool output");
+        };
+        let json: serde_json::Value = serde_json::from_str(&output.content).unwrap();
+        assert_eq!(json["results"], serde_json::json!([]));
+        assert_eq!(json["status"], "ready");
+        assert_eq!(json["builtin_tools"][0]["tool_name"], "browser");
+        assert_eq!(json["builtin_tools"][0]["status"], "enabled");
+        assert!(json["builtin_note"].as_str().is_some());
+        assert!(json.get("note").is_none_or(|note| note.is_null()));
+        assert!(json["builtin_tools"][0].get("input_schema").is_none());
+
+        let loaded = resources
+            .lock()
+            .await
+            .get::<crate::types::tool_disclosure::BuiltinToolCatalog>()
+            .expect("catalog stays installed")
+            .is_exposed("browser");
+        assert!(loaded, "search_tool must enable the matched built-in");
+    }
+
+    #[tokio::test]
+    async fn search_tool_reports_already_exposed_builtin_without_a_new_enable_note() {
+        let resources = crate::types::resources::Resources::default().into_shared();
+        let mut catalog = builtin_catalog();
+        catalog.search_and_load("browser", 5);
+        resources.lock().await.insert(catalog);
+        let mut ctx =
+            chutes_tool_runtime::ToolCallContext::new(chutes_tool_protocol::ToolCallId::new_v7());
+        ctx.extensions.insert(resources);
+
+        let output = SearchTool
+            .run(
+                ctx,
+                SearchToolInput {
+                    query: "browser".into(),
+                    limit: Some(5),
+                },
+            )
+            .await
+            .unwrap();
+        let ToolOutput::SearchTool(output) = output else {
+            panic!("expected search tool output");
+        };
+        let json: serde_json::Value = serde_json::from_str(&output.content).unwrap();
+        assert_eq!(json["builtin_tools"][0]["status"], "available");
+        assert!(json.get("builtin_note").is_none());
+    }
+
+    #[tokio::test]
+    async fn search_tool_keeps_mcp_groups_and_builtin_matches_separate() {
+        let resources = crate::types::resources::Resources::default().into_shared();
+        resources
+            .lock()
+            .await
+            .insert(ToolIndex(std::sync::Arc::new(StaticToolIndex {
+                snapshot: SearchSnapshot {
+                    results: vec![ToolSearchResult {
+                        tool_name: "github__search_issues".into(),
+                        server_name: "GitHub".into(),
+                        description: "Search GitHub issues".into(),
+                        score: 2.0,
+                        parameters: vec!["query".into()],
+                        input_schema: serde_json::json!({"type": "object"}),
+                    }],
+                    total_hidden_tools: 1,
+                    is_ready: true,
+                },
+            })));
+        resources.lock().await.insert(builtin_catalog());
+        let mut ctx =
+            chutes_tool_runtime::ToolCallContext::new(chutes_tool_protocol::ToolCallId::new_v7());
+        ctx.extensions.insert(resources);
+
+        let output = SearchTool
+            .run(
+                ctx,
+                SearchToolInput {
+                    query: "browser search".into(),
+                    limit: Some(5),
+                },
+            )
+            .await
+            .unwrap();
+        let ToolOutput::SearchTool(output) = output else {
+            panic!("expected search tool output");
+        };
+        let json: serde_json::Value = serde_json::from_str(&output.content).unwrap();
+        assert_eq!(json["results"][0]["server"], "GitHub");
+        assert_eq!(
+            json["results"][0]["tools"][0]["tool_name"],
+            "github__search_issues"
+        );
+        assert_eq!(json["builtin_tools"][0]["tool_name"], "browser");
+        assert_eq!(json["total_hidden_tools"], 1);
+        assert_eq!(output.result_count, 2);
     }
 
     // -- truncate_description tests --

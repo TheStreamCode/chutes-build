@@ -197,6 +197,15 @@ are the supported categories; video and music generation were removed after
 no model for a requested kind, the tools MUST report that the category is
 unavailable instead of inventing a model or attempting generation.
 
+4.7. Optional built-in tools MAY be deferred from the model-facing tool list
+while remaining registered with unchanged permissions. `search_tool` MUST
+search both MCP tools and deferred built-ins; a matched built-in becomes
+available on the next model step and is then called directly. Toolset,
+allowlist, denylist, capability and plan-mode gates MUST still apply. Loaded
+state MUST survive compaction, model switches and restored history; a verbatim
+mirror fork keeps its inherited schema unchanged. MCP discovery and `use_tool`
+semantics remain separate.
+
 ## 5. Docs and naming truth
 
 5.1. Public docs, embedded `/docs` guides, `--help`, and privacy/security

@@ -1284,6 +1284,19 @@ pub(crate) async fn spawn_session_actor(
         })?;
     drop(agent_build_timer);
     drop(agent_build_span);
+    if let Some(mut catalog) = agent
+        .tool_bridge()
+        .read_resource::<chutes_tools::types::tool_disclosure::BuiltinToolCatalog>()
+        .await
+    {
+        catalog.mark_loaded_from_history(deferred_history_tool_names(&conversation));
+        if forked_tool_override.is_some() {
+            // Verbatim mirror forks keep the parent's exact schema and must not
+            // change it by loading a deferred built-in later.
+            catalog.disable_loading();
+        }
+        agent.tool_bridge().update_resource(catalog).await;
+    }
     let tool_setup_span = spawn_ctx
         .as_ref()
         .map(|ctx| phase_region_under(SubagentSpawnPhase::ToolSetup, &ctx.parent));
@@ -3039,6 +3052,51 @@ fn resumed_prefix_carries_fallback_date(
         };
         contains("<user_info>") && contains(crate::session::user_message::USER_INFO_DATE_MARKER)
     })
+}
+
+/// Built-in tool names that appeared in restored assistant tool calls. The
+/// disclosure catalog filters these to deferred entries, so core and unknown
+/// names are harmless.
+fn deferred_history_tool_names(conversation: &[ConversationItem]) -> Vec<String> {
+    conversation
+        .iter()
+        .flat_map(|item| match item {
+            ConversationItem::Assistant(assistant) => assistant
+                .tool_calls
+                .iter()
+                .map(|call| call.name.clone())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod disclosure_history_tests {
+    use super::deferred_history_tool_names;
+    use chutes_sampling_types::conversation::{ConversationItem, ToolCall};
+    use std::sync::Arc;
+
+    fn call(name: &str) -> ToolCall {
+        ToolCall {
+            id: Arc::from(format!("call-{name}")),
+            name: name.to_string(),
+            arguments: Arc::from("{}"),
+        }
+    }
+
+    #[test]
+    fn restored_history_collects_tool_names() {
+        let conversation = vec![
+            ConversationItem::user("continue"),
+            ConversationItem::assistant_tool_calls(vec![call("browser"), call("read_file")]),
+            ConversationItem::assistant_tool_calls(vec![call("generate_media")]),
+        ];
+        assert_eq!(
+            deferred_history_tool_names(&conversation),
+            vec!["browser", "read_file", "generate_media"]
+        );
+    }
 }
 #[cfg(test)]
 mod resumed_prefix_fallback_tests {
