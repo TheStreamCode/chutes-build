@@ -28,7 +28,7 @@ Chutes Build discovers skills from these directories, in priority order:
 
 Chutes Build deduplicates skills by name -- a higher-priority location overrides a lower one. Chutes Build also scans `.agents/skills/` (and `commands/`) at each tier (alongside `.chutes-build/`) and walks every directory between your working directory and the repo root.
 
-The external `chutes-media` skill is skipped on purpose. Media generation is native through `generate_media`; Chutes Build does not need the media MCP server or the external CLI for images, video, music, or speech.
+The external `chutes-media` skill is skipped on purpose. Media generation is native through `generate_media`; Chutes Build does not need the media MCP server or the external CLI for image or speech generation.
 
 Flat `*.md` files under a `commands/` directory become user-invocable slash commands (filename stem = command name), matching Claude Code's legacy custom-command layout.
 

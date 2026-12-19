@@ -95,10 +95,7 @@ fn switched(switch: TemplateSwitch, enabled: bool) -> ReasoningWirePlan {
 pub fn reasoning_profile(model_id: &str) -> ReasoningProfile {
     let model = model_id.to_ascii_lowercase();
 
-    if model == "model-router"
-        || model.contains("qwen3-embedding")
-        || model.contains("mistral-nemo-instruct")
-    {
+    if model == "model-router" || model.contains("mistral-nemo-instruct") {
         return ReasoningProfile::Unsupported;
     }
 

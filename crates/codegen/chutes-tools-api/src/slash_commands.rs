@@ -1,4 +1,4 @@
-//! Canonical slash-command wording (`/loop`, `/imagine`, `/imagine-video`, `/goal`),
+//! Canonical slash-command wording (`/loop`, `/imagine`, `/goal`),
 //! shared by every front-end (Chutes Build shell/pager and other hosts) so
 //! expansions cannot drift.
 
@@ -64,9 +64,6 @@ pub fn loop_schedule_instruction(args: &str) -> String {
 /// Advertised name of the /imagine command.
 pub const IMAGINE_COMMAND_NAME: &str = "imagine";
 
-/// Advertised name of the /imagine-video command.
-pub const IMAGINE_VIDEO_COMMAND_NAME: &str = "imagine-video";
-
 /// Usage hint shown by `/imagine` when the model needs an explicit reminder.
 pub fn imagine_usage_message() -> &'static str {
     "Usage: /imagine [model] <description>\n\
@@ -82,7 +79,7 @@ struct MediaRequest {
     prompt: Option<String>,
 }
 
-/// Parse `/imagine` / `/imagine-video` arguments.
+/// Parse `/imagine` arguments.
 ///
 /// Accepted forms:
 /// - empty: the caller lists the live catalog instead of generating;
@@ -149,7 +146,7 @@ fn looks_like_media_model_id(token: &str) -> bool {
     if token.is_empty() {
         return false;
     }
-    // `vonkaiser-ltx-25-video`, `z-image-turbo`: two or more hyphenated segments.
+    // `vonkaiser-z-image-turbo`, `z-image-turbo`: two or more hyphenated segments.
     let hyphen_segments = token.split('-').count();
     let uuid = token.len() == 36 && token.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
     let vendor_scoped = token.contains('/');
@@ -163,15 +160,8 @@ fn looks_like_media_model_id(token: &str) -> bool {
         || explicit_id
 }
 
-fn imagine_model_list_instruction(kind: &str) -> String {
-    let command = if kind == "image" {
-        "imagine"
-    } else {
-        "imagine-video"
-    };
-    format!(
-        "Call list_media_models with kind \"{kind}\" and limit 20, then present the available {kind} models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no {kind} model is currently available and that {kind} generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/{command} <description>` lets the tool pick an available model automatically, `/{command} <model> <description>` chooses one of the listed models, and `/{command} --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one."
-    )
+fn imagine_model_list_instruction() -> String {
+    "Call list_media_models with kind \"image\" and limit 20, then present the available image models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no image model is currently available and that image generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/imagine <description>` lets the tool pick an available model automatically, `/imagine <model> <description>` chooses one of the listed models, and `/imagine --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one.".to_owned()
 }
 
 fn image_model_clause(model: &Option<String>) -> String {
@@ -192,7 +182,7 @@ fn image_model_clause(model: &Option<String>) -> String {
 pub fn imagine_instruction(args: &str) -> String {
     let request = parse_media_request(args);
     let Some(prompt) = request.prompt else {
-        return imagine_model_list_instruction("image");
+        return imagine_model_list_instruction();
     };
     format!(
         "Call the generate_media tool immediately with kind \"image\", passing the user's prompt below \
@@ -204,87 +194,6 @@ pub fn imagine_instruction(args: &str) -> String {
         model_clause = image_model_clause(&request.model),
     )
 }
-
-/// Usage hint shown by `/imagine-video` when the model needs an explicit reminder.
-pub fn imagine_video_usage_message() -> &'static str {
-    "Usage: /imagine-video [model] <description>\n\
-     `/imagine-video <description>` generates with an available catalog model.\n\
-     `/imagine-video <model> <description>` picks a specific model.\n\
-     `/imagine-video` alone lists the video models that are available right now."
-}
-
-/// Build the model instruction that `/imagine-video` expands into for its arguments.
-pub fn imagine_video_instruction(args: &str) -> String {
-    let request = parse_media_request(args);
-    let Some(prompt) = request.prompt else {
-        return imagine_model_list_instruction("video");
-    };
-    let model_clause = match &request.model {
-        Some(model) => format!(
-            "Pass model \"{model}\" as `model`; if that model is gone, generate_media substitutes an \
-             available video model automatically."
-        ),
-        None => {
-            "Omit `model`: generate_media picks a currently available video model from the live \
-                 Chutes catalog, so do not guess or hardcode a model name."
-                .to_owned()
-        }
-    };
-    format!(
-        "{IMAGINE_VIDEO_SKILL}\n\n\
-         Model selection: {model_clause}\n\n\
-         User prompt: {prompt}"
-    )
-}
-
-/// Video workflow guidance injected by `/imagine-video`.
-/// Routes through the Chutes-native `generate_media` tool: the legacy
-/// `image_to_video`/`reference_to_video` tools target the legacy Imagine API,
-/// which Chutes does not serve.
-const IMAGINE_VIDEO_SKILL: &str = "\
-# Imagine Video
-
-Generate video with the `generate_media` tool (kind \"video\"). \
-If you need alternatives, call `list_media_models` with kind \"video\" first. \
-`generate_media` substitutes an available model automatically when the requested \
-one is gone; report its final error verbatim instead of retrying blindly.
-
-Some video models animate from a source image, others take a bare text \
-prompt — call `describe_media_model` on the model first when you are unsure \
-which inputs its cord expects. To stage a first frame explicitly, generate \
-a source image with `generate_media` (kind \"image\") and pass it as an \
-input asset via `params`.
-
-If a video tool fails with a zero-data-retention (ZDR) storage error, relay \
-that error verbatim and stop the workflow — do not generate more source \
-images or retry.
-
-## Default: single clip
-
-Unless the user asks for a long video, multiple scenes, or a multi-shot sequence, \
-generate **one** video with a short prompt describing the motion \
-or camera move (1–2 sentences, present tense). \
-After the tool completes, mention the saved file path so the user can find it.
-
-## Longer / multi-shot videos
-
-When the user requests a longer video, multiple scenes, or a narrative sequence:
-
-1. **Plan the story as shots** — break the idea into distinct shots, one beat each.
-2. **Favor frequent, short shots** — prefer more short clips over fewer long ones; more cuts keep it dynamic.
-3. **Create each shot's source image** with `generate_media` (kind \"image\") when the video model needs one, keeping characters and settings consistent across shots.
-4. **Animate each shot with `generate_media`** (kind \"video\").
-5. **Assemble with FFmpeg** using stream copy (`ffmpeg -f concat ... -c copy` — never re-encode). \
-Keep every shot at the same resolution and frame rate so the concat works. \
-After assembly, mention the final output path.
-
-## Shot guidance
-
-- **Prompt-craft:** one short, vivid moment in present tense with a clear camera movement, in 1–2 sentences.
-- **Minimal but interesting:** one clear subject, one simple motion or camera move per shot. Avoid complex multi-action animation; make the shot compelling through composition, lighting, and a strong moment.
-- **Complex source image?** Intricate frames (busy geometry, fine detail, heavy reflections) warp when animated. Keep the subject fixed and move only the camera (slow push-in, orbit, or parallax), or break into simpler shots. For new shots, generate a simpler, animation-friendly base image rather than animating a busy one.
-- **Real people:** reference-first — drive the video from a verified reference image; never animate a named person without one.
-- Don't loop the same clip unless asked.";
 
 pub const UPDATE_GOAL_TOOL_NAME: &str = "update_goal";
 
@@ -361,33 +270,6 @@ mod tests {
         let text = imagine_instruction("8-bit pixel art of a castle");
         assert!(text.contains("8-bit pixel art of a castle"));
         assert!(text.contains("Omit `model`"));
-    }
-
-    #[test]
-    fn imagine_video_instruction_carries_prompt_and_workflow() {
-        let text = imagine_video_instruction("a cat playing piano");
-        assert!(text.contains("a cat playing piano"));
-        assert!(text.contains("generate_media"));
-        assert!(text.contains("list_media_models"));
-        assert!(text.contains("Omit `model`"));
-        assert!(!text.contains("image_to_video"));
-    }
-
-    #[test]
-    fn imagine_video_instruction_lists_models_when_empty() {
-        let text = imagine_video_instruction("");
-        assert!(text.contains("list_media_models"));
-        assert!(text.contains("/imagine-video <model> <description>"));
-        assert!(text.contains("count 0"));
-        assert!(text.contains("no video model is currently available"));
-    }
-
-    #[test]
-    fn imagine_video_instruction_passes_a_named_model() {
-        let text = imagine_video_instruction("ltx-25-video a cat playing piano");
-        assert!(text.contains("ltx-25-video"));
-        assert!(text.contains("a cat playing piano"));
-        assert!(!text.contains("Omit `model`"));
     }
 
     #[test]

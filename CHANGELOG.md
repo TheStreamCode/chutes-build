@@ -14,6 +14,22 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   captures show a real ChutesNight repository tour and both the ChutesNight and
   ChutesDay welcome screens, replacing the stale 0.1.0 capture.
 
+### Fixed
+
+- Media model discovery now surfaces AudioDojo speech models and image-edit
+  chutes instead of hiding them behind broad keyword filters, so
+  `generate_media` can auto-select speech and edit models again.
+
+### Removed
+
+- Video and music generation, including `/imagine-video`, because Chutes
+  publishes no model for either category. `generate_media` now accepts only
+  `image` and `speech`. Video input, local video inspection and playback remain
+  available.
+- `extract_document` and `embed_texts`, whose Chutes chutes
+  (`vonkaiser-docuextract` and `chutes-qwen-qwen3-embedding-8b-tee`) no longer
+  exist. `ocr_page` remains available through a live vision model.
+
 ## [2.0.12] - 2026-12-18
 
 ### Added

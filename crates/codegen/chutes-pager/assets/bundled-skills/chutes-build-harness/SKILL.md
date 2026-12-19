@@ -52,10 +52,10 @@ Planning and delegation: `todo_write`, plan mode, `spawn_subagent` and
 Knowledge: `skill` loads a skill such as this one; `search_tool` and `use_tool`
 reach MCP servers; `web_search` uses a direct public provider because the
 Chutes router has no Responses API; `web_fetch` retrieves a URL.
-Chutes ecosystem: `generate_media` (image, video, music, speech; omit `model`
+Chutes ecosystem: `generate_media` (image, speech; omit `model`
 to auto-select, or list/describe first), `list_media_models`,
-`describe_media_model`, `ocr_page`, `extract_document`, `transcribe_audio`,
-`embed_texts`. `browser` drives a local Chrome/Edge session when configured.
+`describe_media_model`, `ocr_page`, `transcribe_audio`. `browser` drives a
+local Chrome/Edge session when configured.
 
 ## Permissions and safety
 
@@ -71,11 +71,10 @@ logs, or files.
 ## Slash commands (interactive TUI)
 
 `/model`, `/effort`, `/usage`, `/account`, `/imagine [model] <prompt>`,
-`/imagine-video [model] <prompt>`, `/deep-research <query>`, `/workflow`,
-`/settings`, `/docs`, `/help`, `/feedback` (opens the public GitHub issue form;
-without a browser it prints the URL and copies the report). `/imagine` and
-`/imagine-video` require `generate_media`; they are not present in headless
-mode, where you call the tool directly.
+`/deep-research <query>`, `/workflow`, `/settings`, `/docs`, `/help`,
+`/feedback` (opens the public GitHub issue form; without a browser it prints
+the URL and copies the report). `/imagine` requires `generate_media`; it is not
+present in headless mode, where you call the tool directly.
 
 ## Configuration and environment
 
@@ -106,8 +105,6 @@ read at session start; changing it mid-session requires a new session.
 - Media `500`/`503` or "No infrastructure available": platform capacity, not a
   payload bug. Retry later or pick another model; report the limitation.
   A media `504` after about ten minutes is a gateway timeout, not media output.
-- `extract_document` 503: the document chute has no warm instance. Retry, or
-  read the PDF with `read_file` (`format: "text"` for text extraction).
 - `web_search` empty or failing: retry with a shorter query; the direct
   provider is external and may rate-limit. `web_fetch` failures name the status.
 - A skill appears missing: bundled skills are materialized under

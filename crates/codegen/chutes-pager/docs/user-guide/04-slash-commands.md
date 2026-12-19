@@ -258,23 +258,6 @@ publishes one.
 /imagine
 ```
 
-### `/imagine-video [model] <description>`
-
-Generate a video from a text (or image) description. It plans shots,
-generates source images, and animates them with `generate_media`. As with
-`/imagine`, the model is chosen from the live catalog unless you name one:
-`/imagine-video <description>` auto-selects, `/imagine-video <model>
-<description>` (or `--model <model>`) uses your choice, and bare
-`/imagine-video` lists the video models available right now. If no video model
-is available, it says so explicitly instead of inventing a model; video
-generation stays unavailable until Chutes publishes one.
-
-```
-/imagine-video a cat playing piano in a jazz club
-/imagine-video ltx-25-video a cat playing piano in a jazz club
-/imagine-video
-```
-
 ---
 
 ## Scheduling

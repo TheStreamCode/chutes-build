@@ -653,8 +653,8 @@ pub struct RemoteSettings {
     /// Kept for payload compatibility only.
     #[serde(default)]
     pub image_edit_model_override: Option<String>,
-    /// Inert: the legacy video tools were removed in 2.0.3.
-    /// Kept for payload compatibility only; `/imagine-video` uses `generate_media`.
+    /// Inert: the legacy video tools were removed in 2.0.3 and video generation
+    /// has no live Chutes model. Kept for payload compatibility only.
     #[serde(default)]
     pub video_gen_enabled: Option<bool>,
     /// When `Some(true)`, enable the process-wide image normalize cache, which shares decode, integrity-check, and re-encode work across SessionActors.

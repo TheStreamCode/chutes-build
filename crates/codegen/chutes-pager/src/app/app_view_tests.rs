@@ -2177,7 +2177,7 @@ fn expected_tier_restricted_commands() -> Vec<String> {
         .collect()
 }
 /// The present/absent assertions must exercise the deny list, not incidental fail-closed hiding:
-/// `/imagine`, `/imagine-video` are `required_tools()`-gated on `generate_media`, so advertise it (otherwise the registry fail-closes them).
+/// `/imagine` is `required_tools()`-gated on `generate_media`, so advertise it (otherwise the registry fail-closes it).
 /// `/voice` is fail-closed hidden until the remote flag turns it on, so reveal it via the registry directly.
 fn advertise_media_tools(app: &mut AppView) {
     app.welcome_prompt

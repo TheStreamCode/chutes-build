@@ -2,7 +2,7 @@
 //!
 //! Not production code: this is for fun and is not maintained to the standards in `crates/codegen/AGENTS.md`.
 //!
-//! Typing `/gboom` (and nothing else) opens a modal overlay, the same overlay the imagine-video player uses.
+//! Typing `/gboom` (and nothing else) opens a modal overlay, the same overlay the video player uses.
 //! It streams PNG frames, one full kitty `a=T` retransmission per frame, at the ~30 fps animation tick.
 //! The simulation steps with wall-clock `dt`, so gameplay speed is independent of the achieved frame rate.
 //!

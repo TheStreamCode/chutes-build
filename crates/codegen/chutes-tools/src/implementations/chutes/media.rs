@@ -17,8 +17,6 @@ use crate::types::tool::{ToolKind, ToolNamespace};
 #[serde(rename_all = "snake_case")]
 pub enum MediaKind {
     Image,
-    Video,
-    Music,
     Speech,
 }
 
@@ -26,8 +24,6 @@ impl MediaKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Image => "image",
-            Self::Video => "video",
-            Self::Music => "music",
             Self::Speech => "speech",
         }
     }
@@ -81,7 +77,7 @@ pub struct GenerateMediaInput {
     /// Expected output family.
     pub kind: MediaKind,
     /// Text prompt. Placed into the cord's own prompt field (`prompt`, `text`,
-    /// `lyrics`, ... — whichever it declares), so a plain
+    /// ... — whichever it declares), so a plain
     /// `{model, kind, prompt}` call works without inspecting the schema first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
@@ -111,7 +107,7 @@ impl crate::types::tool_metadata::ToolMetadata for ListMediaModelsTool {
     }
 
     fn description_template(&self) -> &str {
-        "List public Chutes media models for image generation/editing, video, music, and speech. This queries the live Chutes catalog and never exposes the API key."
+        "List public Chutes media models for image generation/editing and speech. This queries the live Chutes catalog and never exposes the API key."
     }
 
     fn requires_expr(&self) -> Expr<ToolRequirement> {
@@ -272,7 +268,7 @@ impl crate::types::tool_metadata::ToolMetadata for GenerateMediaTool {
     }
 
     fn description_template(&self) -> &str {
-        "Generate or edit image, video, music, or speech with a Chutes model. For speech-to-text, document extraction, or embeddings, prefer the transcribe_audio, extract_document, and embed_texts tools. `{kind, prompt}` is enough: when `model` is omitted the tool picks a currently available model of that kind from the live catalog, so no model name has to be guessed or hardcoded. When `model` is set it is resolved against the catalog (a chute id is the most direct form), the cord is selected, and the prompt is placed into the field that cord declares. Add `params` only for non-default settings (size, steps, voice) or to pass a workspace file as an input asset. Call describe_media_model only when a call reports a schema mismatch or you need an exact field name. Outputs and a provenance sidecar are saved only inside the current workspace."
+        "Generate or edit an image, or synthesize speech, with a Chutes model. For speech-to-text, prefer the transcribe_audio tool. `{kind, prompt}` is enough: when `model` is omitted the tool picks a currently available model of that kind from the live catalog, so no model name has to be guessed or hardcoded. When `model` is set it is resolved against the catalog (a chute id is the most direct form), the cord is selected, and the prompt is placed into the field that cord declares. Add `params` only for non-default settings (size, steps, voice) or to pass a workspace file as an input asset. Call describe_media_model only when a call reports a schema mismatch or you need an exact field name. Outputs and a provenance sidecar are saved only inside the current workspace."
     }
 
     fn requires_expr(&self) -> Expr<ToolRequirement> {
@@ -449,8 +445,6 @@ impl chutes_tool_runtime::Tool for GenerateMediaTool {
             schema_version: MediaArtifact::SCHEMA_VERSION,
             kind: match input.kind {
                 MediaKind::Image => MediaArtifactKind::Image,
-                MediaKind::Video => MediaArtifactKind::Video,
-                MediaKind::Music => MediaArtifactKind::Music,
                 MediaKind::Speech => MediaArtifactKind::Speech,
             },
             path,
@@ -527,22 +521,42 @@ fn is_disabled(record: &serde_json::Value) -> bool {
 fn is_non_generation_media(text: &str) -> bool {
     let text = text.to_lowercase();
     [
-        "edit",
         "ocr",
         "classifier",
         "nsfw",
-        "docu",
-        "transcri",
+        "docuextract",
+        "document extraction",
         "embedding",
         "rerank",
         "multimodal reasoning",
         "tool call",
         "tool-call",
         "chat completion",
-        "language model",
     ]
     .iter()
     .any(|term| text.contains(term))
+}
+
+/// Chat completion chutes commonly mention images, video, and audio in their
+/// readme, so keyword matching alone would offer them as media generators.
+fn is_chat_only_record(value: &serde_json::Value) -> bool {
+    matches!(
+        first_string(value, &["standard_template", "template"]).as_deref(),
+        Some("vllm")
+    )
+}
+
+/// The generation family a catalogue record can serve, or `None` for chat
+/// models, classifiers, OCR, embeddings, and other non-generation records.
+fn media_kind_for_record(value: &serde_json::Value) -> Option<&'static str> {
+    if is_chat_only_record(value) {
+        return None;
+    }
+    let searchable = record_searchable(value);
+    if is_non_generation_media(&searchable) {
+        return None;
+    }
+    infer_kind(&searchable)
 }
 
 /// Order candidates by how likely they are to serve now: hot first, then active
@@ -598,10 +612,7 @@ fn media_candidates(
             if excluded.as_deref() == Some(key.as_str()) || !seen.insert(key) {
                 return None;
             }
-            let searchable = record_searchable(record);
-            if is_non_generation_media(&searchable)
-                || infer_kind(&searchable).is_none_or(|found| found != kind.as_str())
-            {
+            if media_kind_for_record(record).is_none_or(|found| found != kind.as_str()) {
                 return None;
             }
             Some((record_score(record), label))
@@ -630,7 +641,6 @@ fn summarize_model(value: &serde_json::Value) -> Option<serde_json::Value> {
     let slug = first_string(value, &["slug"]);
     let tagline = first_string(value, &["tagline"]);
     let template = first_string(value, &["standard_template", "template"]);
-    let searchable = record_searchable(value);
     Some(serde_json::json!({
         "id": first_string(value, &["chute_id", "id"]),
         "name": name,
@@ -639,7 +649,7 @@ fn summarize_model(value: &serde_json::Value) -> Option<serde_json::Value> {
             .or_else(|| value.pointer("/user/username").and_then(serde_json::Value::as_str).map(str::to_owned)),
         "tagline": tagline,
         "template": template,
-        "kind": infer_kind(&searchable),
+        "kind": media_kind_for_record(value),
     }))
 }
 
@@ -699,15 +709,14 @@ fn parse_cords(value: &serde_json::Value) -> Vec<Cord> {
 
 /// Field names cords use for their main free-text input, most specific first.
 /// `apply_prompt` picks the first one the cord actually declares, so callers
-/// pass `prompt` and the tool adapts to `text` (speech) or `lyrics` (music)
-/// without a describe round-trip.
+/// pass `prompt` and the tool adapts to `text` (speech) without a describe
+/// round-trip.
 const PROMPT_FIELDS: &[&str] = &[
     "prompt",
     "text",
     "text_prompt",
     "prompt_text",
     "input_text",
-    "lyrics",
     "description",
     "query",
 ];
@@ -1083,8 +1092,6 @@ fn select_cord(
     }
     let preferences: &[&str] = match kind {
         MediaKind::Image => &["generate", "text-to-image", "text2image", "edit"],
-        MediaKind::Video => &["generate", "text-to-video", "image-to-video"],
-        MediaKind::Music => &["generate", "music", "text-to-music"],
         MediaKind::Speech => &["generate", "tts", "text-to-speech", "speak"],
     };
     preferences
@@ -1220,7 +1227,6 @@ const TEXT_FIELDS: &[&str] = &[
     "prompt",
     "negative_prompt",
     "text",
-    "lyrics",
     "caption",
     "description",
     "style",
@@ -1542,8 +1548,7 @@ fn assert_content_type(kind: MediaKind, content_type: &str) -> Result<(), String
     }
     let expected = match kind {
         MediaKind::Image => "image/",
-        MediaKind::Video => "video/",
-        MediaKind::Music | MediaKind::Speech => "audio/",
+        MediaKind::Speech => "audio/",
     };
     if ["image/", "video/", "audio/"]
         .iter()
@@ -1587,8 +1592,7 @@ fn verify_media_content(kind: MediaKind, bytes: &[u8]) -> Result<Option<infer::T
     };
     let expected_family = match kind {
         MediaKind::Image => "image/",
-        MediaKind::Video => "video/",
-        MediaKind::Music | MediaKind::Speech => "audio/",
+        MediaKind::Speech => "audio/",
     };
     if !detected.mime_type().starts_with(expected_family) {
         return Err(format!(
@@ -1641,8 +1645,6 @@ fn extension_for(content_type: &str, kind: MediaKind) -> &'static str {
         "audio/flac" => "flac",
         _ => match kind {
             MediaKind::Image => "png",
-            MediaKind::Video => "mp4",
-            MediaKind::Music => "mp3",
             MediaKind::Speech => "wav",
         },
     }
@@ -1651,46 +1653,27 @@ fn extension_for(content_type: &str, kind: MediaKind) -> &'static str {
 fn default_content_type(kind: MediaKind) -> &'static str {
     match kind {
         MediaKind::Image => "image/png",
-        MediaKind::Video => "video/mp4",
-        MediaKind::Music => "audio/mpeg",
         MediaKind::Speech => "audio/wav",
     }
 }
 
 fn infer_kind(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
-    // Video first: video chutes describe themselves as "diffusion" and say
-    // "image" (image-to-video), so the image branch must not see them first.
+    // Speech first: audio chutes can mention images or diffusion in a
+    // multimodal readme, so the image branch must not see them first.
     [
-        "video",
-        "text2video",
-        "text-to-video",
-        "image2video",
-        "image-to-video",
-        "i2v",
-        "t2v",
-        "animate",
-        "wan2",
-        "ltx",
-        "cogvideo",
-        "hunyuanvideo",
-        "mp4",
+        "tts",
+        "text-to-speech",
+        "text to speech",
+        "speech synthesis",
+        "speech generation",
+        "voice cloning",
+        "voice design",
+        "speak",
     ]
     .iter()
     .any(|term| text.contains(term))
-    .then_some("video")
-    .or_else(|| {
-        ["tts", "text-to-speech", "speech", "voice", "speak"]
-            .iter()
-            .any(|term| text.contains(term))
-            .then_some("speech")
-    })
-    .or_else(|| {
-        ["music", "song", "melody", "diffrhythm", "ace-step"]
-            .iter()
-            .any(|term| text.contains(term))
-            .then_some("music")
-    })
+    .then_some("speech")
     .or_else(|| {
         [
             "image",
@@ -1854,10 +1837,6 @@ mod tests {
                 serde_json::json!({"properties": {"text": {"type": "string"}}}),
                 "text",
             ),
-            (
-                serde_json::json!({"properties": {"lyrics": {"type": "string"}}}),
-                "lyrics",
-            ),
         ];
         for (schema, expected) in cases {
             let mut params = serde_json::Map::new();
@@ -2004,8 +1983,6 @@ mod tests {
         let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF";
         let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
         let gif = b"GIF89a\x01\x00\x01\x00";
-        let mp4 = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41";
-        let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01";
         let wav = b"RIFF\x00\x00\x00\x00WAVEfmt ";
         let mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00";
         let ogg = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00";
@@ -2016,12 +1993,10 @@ mod tests {
             (&jpeg[..], MediaKind::Image, "jpeg"),
             (&webp[..], MediaKind::Image, "webp"),
             (&gif[..], MediaKind::Image, "gif"),
-            (&mp4[..], MediaKind::Video, "mp4"),
-            (&webm[..], MediaKind::Video, "webm"),
-            (&wav[..], MediaKind::Music, "wav"),
-            (&mp3[..], MediaKind::Music, "mp3"),
-            (&ogg[..], MediaKind::Music, "ogg"),
-            (&flac[..], MediaKind::Music, "flac"),
+            (&wav[..], MediaKind::Speech, "wav"),
+            (&mp3[..], MediaKind::Speech, "mp3"),
+            (&ogg[..], MediaKind::Speech, "ogg"),
+            (&flac[..], MediaKind::Speech, "flac"),
         ] {
             let result = verify_media_content(kind, bytes);
             assert!(result.is_ok(), "{label} should be accepted: {result:?}");
@@ -2410,17 +2385,17 @@ mod tests {
         let catalog = serde_json::json!([
             {"slug": "old-image", "tagline": "text2image diffusion"},
             {"slug": "new-image", "tagline": "flux text2image"},
-            {"slug": "clip-video", "tagline": "text2video"},
+            {"slug": "voice-clone", "tagline": "text-to-speech and voice cloning"},
         ]);
         assert_eq!(
             equivalent_media_models(&catalog, "old-image", MediaKind::Image),
             vec!["new-image".to_owned()]
         );
         assert_eq!(
-            equivalent_media_models(&catalog, "missing", MediaKind::Video),
-            vec!["clip-video".to_owned()]
+            equivalent_media_models(&catalog, "missing", MediaKind::Speech),
+            vec!["voice-clone".to_owned()]
         );
-        assert!(equivalent_media_models(&catalog, "new-image", MediaKind::Music).is_empty());
+        assert!(equivalent_media_models(&catalog, "voice-clone", MediaKind::Speech).is_empty());
     }
 
     /// The account API's `describe` endpoint only accepts chute ids; slugs 404.
@@ -2449,16 +2424,8 @@ mod tests {
     #[test]
     fn empty_media_message_names_the_missing_category() {
         assert!(
-            empty_media_message(Some(MediaKind::Video))
-                .contains("No video models are currently available")
-        );
-        assert!(
             empty_media_message(Some(MediaKind::Image))
                 .contains("No image models are currently available")
-        );
-        assert!(
-            empty_media_message(Some(MediaKind::Music))
-                .contains("No music models are currently available")
         );
         assert!(
             empty_media_message(Some(MediaKind::Speech))
@@ -2467,20 +2434,18 @@ mod tests {
         assert!(empty_media_message(None).contains("No media models are currently available"));
     }
 
-    /// Video chutes call themselves "diffusion" and mention images (i2v), so the
-    /// classifier must decide video first and never offer them for image requests.
+    /// Audio generation chutes mention transcription and language models in
+    /// their readme, and image edit chutes carry "edit" in their name. Neither
+    /// may be filtered out as non-generation records.
     #[test]
     fn media_candidates_keep_kinds_apart() {
         let catalog = serde_json::json!([
             {
-                "chute_id": "video-id",
-                "slug": "vonkaiser-turbowani2v",
-                "tagline": "TurboDiffusion I2V: Wan2.2 image-to-video, 4-step distilled",
-            },
-            {
-                "chute_id": "video-id-2",
-                "slug": "vonkaiser-ltx-25-video",
-                "tagline": "video generation with synchronized audio",
+                "chute_id": "speech-id",
+                "slug": "vonkaiser-audiodojo",
+                "tagline": "One chute covering text-to-speech, voice cloning, transcription, and denoising",
+                "readme": "Accurate English ASR via a speech-augmented language model. TTS is included.",
+                "hot": true,
             },
             {
                 "chute_id": "image-id",
@@ -2502,25 +2467,26 @@ mod tests {
                 "chute_id": "chat-id",
                 "slug": "chutes-nemotron-omni",
                 "tagline": "Multimodal reasoning: video, audio, image, and text",
+                "standard_template": "vllm",
             },
         ]);
+        let images = media_candidates(&catalog, MediaKind::Image, None);
         assert_eq!(
-            media_candidates(&catalog, MediaKind::Image, None),
-            vec!["vonkaiser-z-image-turbo".to_owned()],
-            "editors, OCR and multimodal chat are not image generators"
-        );
-        let videos = media_candidates(&catalog, MediaKind::Video, None);
-        assert_eq!(
-            videos,
+            images,
             vec![
-                "vonkaiser-ltx-25-video".to_owned(),
-                "vonkaiser-turbowani2v".to_owned()
+                "vonkaiser-z-image-turbo".to_owned(),
+                "vonkaiser-qwen-image-edit-2511".to_owned()
             ],
-            "both video chutes stay video, never image"
+            "hot image generators come first; edit chutes are image-capable, OCR and chat are not"
         );
-        assert!(
-            media_candidates(&catalog, MediaKind::Image, Some("vonkaiser-z-image-turbo"))
-                .is_empty()
+        assert_eq!(
+            media_candidates(&catalog, MediaKind::Speech, None),
+            vec!["vonkaiser-audiodojo".to_owned()],
+            "a multi-endpoint audio chute must not be hidden by its transcription or language-model wording"
+        );
+        assert_eq!(
+            media_candidates(&catalog, MediaKind::Image, Some("vonkaiser-z-image-turbo")),
+            vec!["vonkaiser-qwen-image-edit-2511".to_owned()]
         );
     }
 

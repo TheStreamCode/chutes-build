@@ -56,7 +56,6 @@ may add more commands at runtime.
 | `/account` | View the API key's Chutes plan, quotas, usage, and credit |
 | `/routing` | View the saved Chutes routing pool and live model latency |
 | `/imagine [model] <description>` | Generate an image with a live Chutes media model; bare `/imagine` lists the available models |
-| `/imagine-video [model] <description>` | Generate a video with a live Chutes media model; bare `/imagine-video` lists the available models |
 | `/voice` | Configure or activate manual voice input |
 | `/docs` | Open embedded guides or official Chutes documentation |
 | `/release-notes` | Show the repository changelog for this version |

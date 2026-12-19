@@ -6,8 +6,6 @@ pub mod api_key_store;
 pub mod audio;
 pub mod catalog;
 pub mod context7;
-pub mod docs;
-pub mod embeddings;
 pub mod endpoint_policy;
 pub mod endpoints;
 pub mod media;

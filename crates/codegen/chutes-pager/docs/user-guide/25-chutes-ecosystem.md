@@ -112,18 +112,14 @@ front.
 
 Single-purpose tools ship with a pinned default chute, overridable per call.
 `generate_media` instead resolves the model name against the live catalog, so
-new image, video, music, and speech chutes work with no client update.
+new image and speech chutes work with no client update.
 
 | Capability | Tool | Default |
 |---|---|---|
 | Image OCR (verbatim) | `ocr_page` | `google/gemma-4-31B-turbo-TEE` vision model |
-| PDF / document extraction | `extract_document` | [vonkaiser-docuextract](https://chutes.ai/docs/models/vonkaiser-docuextract) (LightOnOCR + NuExtract3) |
 | Speech-to-text | `transcribe_audio` | [vonkaiser-audiodojo](https://chutes.ai/docs/models/vonkaiser-audiodojo) |
-| Embeddings | `embed_texts` | `Qwen/Qwen3-Embedding-8B-TEE` ([docs](https://chutes.ai/docs/models/chutes-qwen-qwen3-embedding-8b-tee)) |
 | Image generation | `generate_media` | Live catalog: `/imagine <prompt>` auto-selects an available model, `/imagine <model> <prompt>` picks one |
 | Image editing | `generate_media` | Live catalog, e.g. [vonkaiser-qwen-image-edit-2511](https://chutes.ai/docs/models/vonkaiser-qwen-image-edit-2511) |
-| Video generation | `generate_media` | Live catalog: `/imagine-video <prompt>` auto-selects, `/imagine-video <model> <prompt>` picks one |
-| Music generation | `generate_media` | Live catalog, e.g. [vonkaiser-ace-step-15-music-generator](https://chutes.ai/docs/models/vonkaiser-ace-step-15-music-generator) |
 
 Media models are resolved against the live Chutes catalog on every call: a
 requested model that disappeared falls back to an available generation model
@@ -133,7 +129,7 @@ lookup only accepts those.
 
 Generated files are saved inside the workspace and returned as typed media
 artifacts rather than path text. Supported terminals keep inline image/video
-previews. Music and speech cards provide a local audio toggle backed by
+previews. Speech cards provide a local audio toggle backed by
 `ffplay`; if it is unavailable, Chutes Build opens the file in the operating
 system's default player. Media never autoplays.
 

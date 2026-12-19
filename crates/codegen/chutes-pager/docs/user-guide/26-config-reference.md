@@ -232,7 +232,7 @@ User-level configuration lives in `$CHUTES_BUILD_HOME/config.toml` (default `~/.
 | `features.title_refresh` | `boolean` | `pin` | `user` | Early-session auto-title refresh. Pin this in requirements to beat CHUTES_BUILD_TITLE_REFRESH. |
 | `features.turn_summary` | `boolean` | `pin` | `user` | Enable or disable `turn_summary`. Default true. Also `CHUTES_BUILD_TURN_SUMMARY`. |
 | `features.two_pass_compaction` | `boolean` | `pin` | `user` | Enable or disable `two_pass_compaction`. Default true. Also `CHUTES_BUILD_TWO_PASS_COMPACTION`. |
-| `features.video_gen` | `boolean` | `pin` | `user` | Inert: parsed for compatibility only. The legacy video tools were removed in 2.0.3; `/imagine-video` uses `generate_media`. Also `CHUTES_BUILD_VIDEO_GEN`. |
+| `features.video_gen` | `boolean` | `pin` | `user` | Inert: parsed for compatibility only. The legacy video tools were removed in 2.0.3 and video generation was removed after 2.0.12. Also `CHUTES_BUILD_VIDEO_GEN`. |
 | `features.voice_mode` | `boolean` | `pin` | `user` | Enable or disable `voice_mode`. Default true. Also `CHUTES_BUILD_VOICE_MODE`. |
 | `features.web_fetch` | `boolean` | `pin` | `user` | Enable or disable `web_fetch`. Default false. Also `CHUTES_BUILD_WEB_FETCH`. |
 | `features.write_file` | `boolean` | `pin` | `user` | Enable or disable `write_file`. Default true. Also `CHUTES_BUILD_WRITE_FILE`. |

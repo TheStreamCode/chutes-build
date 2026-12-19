@@ -69,7 +69,7 @@ Full documentation lives in the repository: the [documentation hub](docs/README.
 - Automatic equivalent-model fallback when a chute is unavailable, with an ordered `CHUTES_FALLBACK_MODELS` chain and `CHUTES_STRICT_MODEL=1` to disable it.
 - Full-screen TUI with file edits, shell commands, code search, plan mode, rewind and undo, sessions, and long-running background tasks.
 - Headless mode for scripts and CI, plus the Agent Client Protocol (ACP) for editor integrations.
-- Chutes ecosystem tools the agent calls on its own: image generation and editing, video and music generation, speech-to-text and text-to-speech, PDF and document extraction, OCR, text embeddings, and Context7 documentation lookup.
+- Chutes ecosystem tools the agent calls on its own: image generation and editing, speech-to-text and text-to-speech, OCR, and Context7 documentation lookup.
 - Isolated browser automation over the DevTools protocol, with a temporary profile and loopback-only DevTools, plus automatic vision delegation for text-only models.
 - Privacy boundaries compiled in rather than configured out: telemetry, remote error reporting, upload, session sharing, remote workspace exposure and self-update are disabled at build time and their endpoints are deadened. See [`PRIVACY.md`](PRIVACY.md).
 - Permission prompts, a sandbox, local memory, MCP servers, skills, plugins and hooks, documented in the user guide.
@@ -139,7 +139,7 @@ Browser automation needs Chrome or Edge, or an explicit `CHUTES_BROWSER_EXECUTAB
 
 ### No model available for a media category
 
-Chutes media models come and go. If the live catalog has no model for a requested category, `/imagine`, `/imagine-video`, and `generate_media` report that no model is currently available and do not invent one. For example, when no video model is published, video generation cannot run until Chutes adds one; the same applies to image, music, and speech. Pick another category or retry later.
+Chutes media models come and go. If the live catalog has no model for a requested category, `/imagine` and `generate_media` report that no model is currently available and do not invent one. Image and speech are the supported generation categories; pick another category or retry later.
 
 ## Development
 

@@ -173,7 +173,7 @@ To apply the same headers to *every* model in the catalog -- built-in, prefetche
 extra_headers = { "X-Request-Tags" = "team=example,env=prod" }
 ```
 
-These act as a base for each model's inference requests. A per-model `[model.<id>].extra_headers` entry overrides the global default **per key** (matched case-insensitively): a key set on the model wins, while any global-only keys are still inherited by that model. Like the per-model field, they ride on that model's inference calls -- not on separate services such as image generation or video generation -- which makes them handy for attribution tags (for example, cost tracking) without re-declaring them whenever a new model appears.
+These act as a base for each model's inference requests. A per-model `[model.<id>].extra_headers` entry overrides the global default **per key** (matched case-insensitively): a key set on the model wins, while any global-only keys are still inherited by that model. Like the per-model field, they ride on that model's inference calls -- not on separate services such as image generation or speech synthesis -- which makes them handy for attribution tags (for example, cost tracking) without re-declaring them whenever a new model appears.
 
 ### Global Default Values
 

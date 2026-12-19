@@ -160,9 +160,9 @@ request MUST NOT carry a Chutes credential and MUST NOT contact the model.
 A custom endpoint that implements the Responses API MAY keep the
 model-hosted search path.
 
-4.1. Chutes-native capabilities (chat, image, video, music, TTS, STT,
-OCR/PDF extraction, embeddings, image edit, usage) MUST be agent-callable
-tools, so the agent uses them without user plumbing.
+4.1. Chutes-native capabilities with live Chutes models (chat, image
+generation and editing, TTS, STT, OCR, usage) MUST be agent-callable tools,
+so the agent uses them without user plumbing.
 
 4.2. A text-only default model MUST delegate image reads to a multimodal
 model automatically; an already-multimodal default MUST NOT pay the extra
@@ -185,15 +185,17 @@ speed, never `0`.
 
 4.6. Media generation MUST route through the Chutes-native `generate_media`
 tool (live-catalog resolution with equivalent-model fallback per §4.3).
-`/imagine` and `/imagine-video` MUST gate on `generate_media` and steer
-the model to it. The legacy `image_gen`/`image_edit`/`image_to_video`/
+`/imagine` MUST gate on `generate_media` and steer the model to it. The
+legacy `image_gen`/`image_edit`/`image_to_video`/
 `reference_to_video` tools targeted the xAI Imagine API that Chutes does
 not serve and were deleted in 2.0.3 (see §7); no legacy media tool,
 client, or upstream Imagine model id may be reintroduced. Media batch
 caps are per tool name, and `generate_media` takes the image budget (8)
-by name for all its calls. When the live catalog has no model for a requested
-kind, the tools MUST report that the category is unavailable instead of
-inventing a model or attempting generation.
+by name for all its calls. Image generation/editing and speech synthesis
+are the supported categories; video and music generation were removed after
+2.0.12 because Chutes publishes no model for them. When the live catalog has
+no model for a requested kind, the tools MUST report that the category is
+unavailable instead of inventing a model or attempting generation.
 
 ## 5. Docs and naming truth
 
@@ -281,11 +283,34 @@ These went away with the rebrand; do not revive them without a spec change:
   `image_to_video`, and `reference_to_video` targeted the xAI Imagine API,
   which Chutes does not serve; the tools, their `ImageGenClient`/`VideoGenClient`
   HTTP clients, their config plumbing, and the upstream Imagine model ids and
-  the legacy video storage prefix are deleted. `/imagine` and `/imagine-video`
-  remain and use the Chutes-native `generate_media` tool (§4.6). Their config
+  the legacy video storage prefix are deleted. `/imagine` remains and uses the
+  Chutes-native `generate_media` tool (§4.6); `/imagine-video` was removed
+  after 2.0.12. Their config
   keys (`features.image_gen`, `features.video_gen`, the model overrides,
   `zdr_video_output_s3`, and the `imagine_tools_disabled` remote setting) are
   still parsed so existing configuration files load, but they are inert.
+
+### Removed after 2.0.12
+
+Chutes published no video, music, embedding, or document-extraction models
+when this was verified against the live catalog on 2026-12-19. The client
+therefore dropped the capabilities that could no longer work:
+
+- `/imagine-video`, the `video` and `music` values of `generate_media`'s
+  `kind`, and their classifier branches and prompt guidance. Video and audio
+  **input** handling (attachment previews, frame sampling, local playback)
+  remains: four chat models in the official `/v1/models` catalog still accept
+  video input.
+- `extract_document` and its `chutes-build-core::docs` client, whose
+  `vonkaiser-docuextract` chute is gone. `ocr_page` remains supported through a
+  live vision model.
+- `embed_texts` and its `chutes-build-core::embeddings` client, whose
+  `chutes-qwen-qwen3-embedding-8b-tee` chute is gone.
+
+Media discovery now ignores chat-completion chutes by template and no longer
+discards image-edit or combined audio chutes merely because their names or
+readmes contain "edit", "transcription", or "language model". The live
+generation kinds are `image` and `speech`.
 
 ## 8. Spec → test map
 
@@ -306,7 +331,7 @@ These went away with the rebrand; do not revive them without a spec change:
 | 4.5 inference speed | `chutes-pager` `turn_completed_message`, `status_blocks` `session_usage_block_*` + snapshots |
 | 1.6 legal links | `chutes-pager` privacy-banner/banner-URL tests pin `chutes.ai/terms` + `chutes.ai/privacy`; billing upsell pins `_s=usage` |
 | 2.3/2.4 key entry | `chutes-pager` `api_key_entry::*`, `api_key_accepted::*`, `api_key_rejected::*`, `welcome_entry::*`, `welcome_pending::*`, `dispatch::tests::auth::*`, `api_key_entry_auth_complete_finishes_and_resets_entry_flags`, `api_key_entry_auth_failed_rolls_back_to_pending`; `chutes-shell` `set_api_key_is_memory_only_without_account_login` |
-| 4.6 media routing | `chutes-tools-api` `imagine_instruction_carries_prompt_verbatim`, `imagine_video_instruction_carries_prompt_and_workflow`; `chutes-pager` `requires_generate_media_tool` ×2; `chutes-agent` `legacy_imagine_tools_are_not_advertised`; `chutes-tools` `generate_media_takes_image_budget_by_name` |
+| 4.6 media routing | `chutes-tools-api` `imagine_instruction_carries_prompt_verbatim`; `chutes-pager` `requires_generate_media_tool`; `chutes-agent` `legacy_imagine_tools_are_not_advertised`; `chutes-tools` `generate_media_takes_image_budget_by_name`, `media_candidates_keep_kinds_apart` |
 | 1.3 CLI name | `chutes-pager` `cli_command_name_is_chutes_build`, `cli_help_output_header`, `zsh_completions_drop_prompt_slot_and_dispatch_on_line_1` |
 | 1.5 agent profiles | `chutes-pager` `effects::tests::{all_flags_meta, plan_only_meta, plan_with_ask_user_uses_plan_profile, plan_with_subagents_meta, runtime_default_flags_produce_plan_meta, ask_user_alone_meta, agent_profile_names_are_valid_builtins, agent_profile_definitions_have_correct_names}`; `chutes-agent` `test_builtin_agent_name_strum_round_trip` |
 | 1.5 local-data compat | `chutes-login` `legacy_grok_com_config_table_parses_into_login_config`, `login_config_table_wins_over_legacy_alias`, `requirements_force_login_team_reads_legacy_table_tiers`, `expand_auth_alias_folds_auth_over_legacy_table`; `chutes-shell` `legacy_grok_com_config_table_is_read_as_login_config_alias`; `chutes-workspace` permission client-type alias tests; `chutes-fast-worktree` `refs/grok/*` read test |

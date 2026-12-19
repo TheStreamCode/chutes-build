@@ -84,8 +84,8 @@ impl MediaGenOverCap {
     }
 }
 
-/// Per-call budget: `generate_media` is polymorphic (image, video, and music
-/// share one tool name), so it takes the image budget by name; every other
+/// Per-call budget: `generate_media` is polymorphic (image and speech share
+/// one tool name), so it takes the image budget by name; every other
 /// tool resolves its budget from its [`ToolKind`].
 fn budget_for_call(
     name: &str,

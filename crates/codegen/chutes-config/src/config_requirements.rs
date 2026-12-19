@@ -41,7 +41,7 @@ impl ToolFeature {
             ToolFeature::AskUserQuestion => &["ask_user_question"],
             // The legacy Imagine media tools were removed in 2.0.3. The feature
             // keys are still parsed for configuration compatibility, but they no
-            // longer gate any tool; `/imagine` and `/imagine-video` use the
+            // longer gate any tool; `/imagine` uses the
             // Chutes-native `generate_media` tool.
             ToolFeature::ImageEdit | ToolFeature::ImageGen | ToolFeature::VideoGen => &[],
             ToolFeature::LspTools => &["lsp"],

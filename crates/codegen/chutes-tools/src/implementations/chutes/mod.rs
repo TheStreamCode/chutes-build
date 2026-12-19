@@ -3,8 +3,6 @@
 pub mod account;
 pub mod browser;
 pub mod context7;
-pub mod document;
-pub mod embed;
 pub mod media;
 pub mod ocr;
 pub mod speech;
@@ -12,16 +10,14 @@ pub mod speech;
 pub use account::{GetChutesUsageInput, GetChutesUsageTool};
 pub use browser::{BrowserClient, BrowserInput, BrowserTool};
 pub use context7::{Context7DocsInput, Context7DocsTool, Context7SearchInput, Context7SearchTool};
-pub use document::{ExtractDocumentInput, ExtractDocumentTool};
-pub use embed::{EmbedTextsInput, EmbedTextsTool};
 pub use media::{
     DescribeMediaModelInput, DescribeMediaModelTool, GenerateMediaInput, GenerateMediaTool,
     ListMediaModelsInput, ListMediaModelsTool,
 };
 pub use ocr::{OcrPageInput, OcrPageTool};
 pub use speech::{TranscribeAudioInput, TranscribeAudioTool};
-/// Canonical tool name, shared with the pager so `/imagine` and
-/// `/imagine-video` gate on the tool that actually exists here.
+/// Canonical tool name, shared with the pager so `/imagine` gates on the
+/// tool that actually exists here.
 pub const GENERATE_MEDIA_TOOL_NAME: &str = "generate_media";
 
 /// Credentials for a Chutes tool call: the dispatch-published context value
@@ -56,8 +52,6 @@ fn register_chutes_pack(b: &mut crate::registry::types::ToolRegistryBuilder) {
     b.register::<BrowserTool>();
     b.register::<OcrPageTool>();
     b.register::<TranscribeAudioTool>();
-    b.register::<ExtractDocumentTool>();
-    b.register::<EmbedTextsTool>();
 }
 
 // The registry's `register` bound needs `Args: Into<ToolInput>`. The Chutes
@@ -87,9 +81,7 @@ dynamic_tool_input!(
     DescribeMediaModelInput,
     GenerateMediaInput,
     OcrPageInput,
-    TranscribeAudioInput,
-    ExtractDocumentInput,
-    EmbedTextsInput
+    TranscribeAudioInput
 );
 
 #[cfg(test)]

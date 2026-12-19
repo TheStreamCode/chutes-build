@@ -994,7 +994,7 @@ pub struct Config {
     #[serde(skip)]
     pub disable_zdr_incompatible_tools: bool,
     /// Inert: parsed from `[tools.zdr_video_output_s3]` for backward compatibility only.
-    /// The legacy video tools were removed in 2.0.3; `/imagine-video` uses `generate_media`.
+    /// The legacy video tools were removed in 2.0.3; video generation is not supported.
     #[serde(skip)]
     pub zdr_video_output_s3: Option<toml::Value>,
     /// Whether to enrich path-not-found errors with CWD reminders, "dropped repo folder" correction, and similar-name suggestions. Default `false`. Enabled via remote settings.

@@ -135,8 +135,10 @@ impl MediaGenOutput {
 #[serde(rename_all = "snake_case")]
 pub enum MediaArtifactKind {
     Image,
+    /// Retained for wire compatibility; video generation was removed after 2.0.12.
     Video,
     Audio,
+    /// Retained for wire compatibility; music generation was removed after 2.0.12.
     Music,
     Speech,
     Document,

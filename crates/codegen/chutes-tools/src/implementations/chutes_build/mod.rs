@@ -63,12 +63,11 @@ pub use task::{TaskTool, is_task_tool_id};
 pub use task_output::{GetTerminalCommandOutputTool, TaskOutputTool, WaitTasksTool};
 pub use todo::TodoWriteTool;
 pub use update_goal::{UPDATE_GOAL_TOOL_NAME, UpdateGoalTool};
-// `/imagine` and `/imagine-video` stay: they expand into the Chutes-native
-// `generate_media` tool. The legacy Imagine tool implementations that used to
-// re-export these constants were removed in 2.0.3.
+// `/imagine` stays: it expands into the Chutes-native `generate_media` tool.
+// The legacy Imagine tool implementations that used to re-export these
+// constants were removed in 2.0.3.
 pub use chutes_tools_api::slash_commands::{
-    IMAGINE_COMMAND_NAME, IMAGINE_VIDEO_COMMAND_NAME, imagine_instruction, imagine_usage_message,
-    imagine_video_instruction, imagine_video_usage_message,
+    IMAGINE_COMMAND_NAME, imagine_instruction, imagine_usage_message,
 };
 pub use web_fetch::{WebFetchClient, WebFetchConfig, WebFetchParams, WebFetchTool};
 pub use web_search::WebSearchTool;

@@ -1,6 +1,6 @@
 ---
 name: chutes-platform
-description: Complete Chutes platform reference. Use for Chutes API, models, routing, media, OCR/PDF, embeddings, quotas, billing, TEE attestation, errors, and how each maps to this CLI.
+description: Complete Chutes platform reference. Use for Chutes API, models, routing, media, OCR, speech, quotas, billing, TEE attestation, errors, and how each maps to this CLI.
 ---
 
 # Chutes platform reference
@@ -75,7 +75,7 @@ therefore reduces both latency and cost.
 
 ## Media chutes
 
-Image, video, music, speech, and image-editing chutes do not run on the gateway.
+Image and speech chutes do not run on the gateway.
 Each has its own host (`https://<slug>.chutes.ai`) and a flat `POST /generate`
 call that returns raw media bytes. They render synchronously, bill per
 compute-second at the chute's GPU rate, and the public edge times out at about
@@ -87,20 +87,16 @@ https://api.chutes.ai/chutes/code/{chute_id}`).
 In Chutes Build, `generate_media` handles this end to end. It resolves a model
 from the live catalog, selects the right cord for the requested kind, fills the
 declared text field, validates the payload locally, and saves outputs inside the
-workspace. `/imagine [model] <prompt>` and `/imagine-video [model] <prompt>`
-route through it; omit the model to auto-select an available one, or provide one
-to choose explicitly. `list_media_models` and `describe_media_model` expose the
-live list and exact schema.
+workspace. `/imagine [model] <prompt>` routes through it; omit the model to
+auto-select an available one, or provide one to choose explicitly.
+`list_media_models` and `describe_media_model` expose the live list and exact
+schema.
 
-## Documents, OCR, speech, embeddings
+## OCR and speech
 
 - `ocr_page` extracts text verbatim from one image or PDF page with a dedicated
   vision model; the image is not added to the conversation.
-- `extract_document` handles multi-page PDFs and structured extraction through
-  the document chute; prefer it over `ocr_page` for multi-page or structured
-  input.
 - `transcribe_audio` transcribes speech.
-- `embed_texts` produces embeddings.
 - `read_file` renders PDF pages as images for vision models, extracts PDF text
   with `format: "text"`, reads PPTX and notebooks, and passes raster images as
   multimodal content when the active model supports vision; otherwise the image
@@ -143,9 +139,9 @@ sessions, credentials, and generated artifacts local.
 ## How this CLI maps the platform
 
 Tools: `generate_media`, `list_media_models`, `describe_media_model`,
-`ocr_page`, `extract_document`, `transcribe_audio`, `embed_texts`, `web_search`,
-`web_fetch`, and the account/usage commands. Slash commands: `/model`,
-`/effort`, `/imagine`, `/imagine-video`, `/usage`, `/account`. Configuration:
+`ocr_page`, `transcribe_audio`, `web_search`, `web_fetch`, and the
+account/usage commands. Slash commands: `/model`, `/effort`, `/imagine`,
+`/usage`, `/account`. Configuration:
 `05-configuration.md`, `11-custom-models.md`, and `26-config-reference.md`.
 For anything not covered here, read those files and consult
 https://chutes.ai/docs and https://chutes.ai/news; official docs take precedence

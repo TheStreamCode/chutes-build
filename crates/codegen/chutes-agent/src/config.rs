@@ -284,9 +284,7 @@ fn chutes_build_core_toolset_with(
         (&chutes::DescribeMediaModelTool).into(),
         (&chutes::GenerateMediaTool).into(),
         (&chutes::TranscribeAudioTool).into(),
-        (&chutes::ExtractDocumentTool).into(),
         (&chutes::OcrPageTool).into(),
-        (&chutes::EmbedTextsTool).into(),
         (&chutes::BrowserTool).into(),
         (&chutes_build::UpdateGoalTool).into(),
     ];
@@ -433,9 +431,7 @@ fn chutes_build_plan_toolset() -> ToolServerConfig {
             (&chutes::DescribeMediaModelTool).into(),
             (&chutes::GenerateMediaTool).into(),
             (&chutes::TranscribeAudioTool).into(),
-            (&chutes::ExtractDocumentTool).into(),
             (&chutes::OcrPageTool).into(),
-            (&chutes::EmbedTextsTool).into(),
             (&chutes::BrowserTool).into(),
             (&chutes_build::UpdateGoalTool).into(),
             (&chutes_build::WorkflowTool).into(),
@@ -487,9 +483,7 @@ fn orchestrator_toolset() -> ToolServerConfig {
             (&chutes::DescribeMediaModelTool).into(),
             (&chutes::GenerateMediaTool).into(),
             (&chutes::TranscribeAudioTool).into(),
-            (&chutes::ExtractDocumentTool).into(),
             (&chutes::OcrPageTool).into(),
-            (&chutes::EmbedTextsTool).into(),
             (&chutes::BrowserTool).into(),
             // Memory
             (&memory::MemorySearchImpl).into(),
@@ -1708,15 +1702,13 @@ mod tests {
     /// or not it is reachable, which is exactly why this test exists.
     #[test]
     fn chutes_ecosystem_tools_are_in_the_default_toolsets() {
-        const MEDIA_AND_BROWSE: [&str; 9] = [
+        const MEDIA_AND_BROWSE: [&str; 7] = [
             "ChutesBuild:context7_search",
             "ChutesBuild:context7_docs",
             "ChutesBuild:list_media_models",
             "ChutesBuild:describe_media_model",
             "ChutesBuild:generate_media",
             "ChutesBuild:transcribe_audio",
-            "ChutesBuild:extract_document",
-            "ChutesBuild:embed_texts",
             "ChutesBuild:browser",
         ];
         for preset in ["chutes-build", "chutes-build-plan"] {
