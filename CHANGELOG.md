@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.13] - 2026-12-20
+
 ### Changed
 
 - Optional built-in tools are now loaded on demand through `search_tool`, which
