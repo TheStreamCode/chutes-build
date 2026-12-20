@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.14] - 2026-12-20
+
 ### Fixed
 
 - The update notice now fits every install: npm installs run the npm install,
