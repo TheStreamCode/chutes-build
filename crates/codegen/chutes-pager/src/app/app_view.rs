@@ -495,6 +495,16 @@ impl AuthIdentity {
         self.email.is_some() && self == other
     }
 }
+/// Startup update notice state and its clickable hit rects.
+#[derive(Default)]
+pub struct UpdateNotice {
+    /// Latest npm version when it is newer than this binary.
+    pub pending_version: Option<String>,
+    /// Set when the user accepted the notice; the caller installs this version after exit.
+    pub quit_version: Option<String>,
+    pub update_rect: Option<ratatui::layout::Rect>,
+    pub dismiss_rect: Option<ratatui::layout::Rect>,
+}
 /// Root view component: owns all application state.
 pub struct AppView {
     /// Taken by whichever path reaches a usable session (or interactive idle) first.
@@ -992,6 +1002,8 @@ pub struct AppView {
     pub show_tips: Option<bool>,
     /// Persisted `[cli].auto_update` mirror. `None` means no override (default `true`).
     pub auto_update: Option<bool>,
+    /// Background npm update check result and notice state.
+    pub update_notice: UpdateNotice,
     /// Persisted `[toolset.ask_user_question].timeout_enabled` mirror, seeded from the effective TOML merge like `show_tips`.
     /// `None` means unset in TOML (default `true`); toggles write the user layer.
     pub ask_user_question_timeout_enabled: Option<bool>,
@@ -1532,6 +1544,7 @@ impl AppView {
             coding_data_write_seq: 0,
             show_tips: None,
             auto_update: None,
+            update_notice: UpdateNotice::default(),
             ask_user_question_timeout_enabled: None,
             subagent_model_inheritance: crate::settings::FeatureOverrideState::new(
                 chutes_shell::agent::config::Feature::SubagentModelInheritance,
@@ -2360,6 +2373,9 @@ impl AppView {
                     privacy_banner_opt_out_rect: self.welcome_privacy_banner_opt_out_rect.as_ref(),
                     privacy_banner_terms_rect: self.welcome_privacy_banner_terms_rect.as_ref(),
                     privacy_banner_policy_rect: self.welcome_privacy_banner_policy_rect.as_ref(),
+                    has_pending_update: self.update_notice.pending_version.is_some(),
+                    update_rect: self.update_notice.update_rect.as_ref(),
+                    dismiss_rect: self.update_notice.dismiss_rect.as_ref(),
                     on_privacy_banner: &mut self.welcome_on_privacy_banner,
                     on_upgrade_cta: &mut self.welcome_on_upgrade_cta,
                     upgrade_cta_keyboard: welcome_pinned_upgrade_cta,
@@ -3009,6 +3025,10 @@ struct WelcomeInputCtx<'a> {
     privacy_banner_opt_out_rect: Option<&'a ratatui::layout::Rect>,
     privacy_banner_terms_rect: Option<&'a ratatui::layout::Rect>,
     privacy_banner_policy_rect: Option<&'a ratatui::layout::Rect>,
+    /// Whether an update notice is currently visible.
+    has_pending_update: bool,
+    update_rect: Option<&'a ratatui::layout::Rect>,
+    dismiss_rect: Option<&'a ratatui::layout::Rect>,
     /// Sticky hover flag for the privacy banner buttons (redraw on enter/leave/crossing so they brighten/dim).
     on_privacy_banner: &'a mut bool,
     /// Sticky hover flag for the upgrade CTA (redraw on enter/leave so the button brightens/dims).
@@ -3602,6 +3622,9 @@ fn handle_welcome_input(ev: &Event, ctx: &mut WelcomeInputCtx<'_>) -> InputOutco
             {
                 return InputOutcome::ActionThenForward(Action::LeaveHome);
             }
+            if ctx.has_pending_update && key!('u', CONTROL).matches(key) {
+                return InputOutcome::Action(Action::QuitForUpdate);
+            }
             if ctx.has_foreign_resume && key!('u', CONTROL).matches(key) {
                 return InputOutcome::Action(Action::ResumeForeignSession);
             }
@@ -3845,6 +3868,18 @@ fn handle_welcome_input(ev: &Event, ctx: &mut WelcomeInputCtx<'_>) -> InputOutco
                     return InputOutcome::Action(Action::AnnouncementsOpenCta(
                         chutes_telemetry::events::AnnouncementCtaSurface::Welcome,
                     ));
+                }
+                if ctx.has_pending_update {
+                    if let Some(rect) = ctx.update_rect
+                        && rect.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+                    {
+                        return InputOutcome::Action(Action::QuitForUpdate);
+                    }
+                    if let Some(rect) = ctx.dismiss_rect
+                        && rect.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+                    {
+                        return InputOutcome::Action(Action::DismissUpdate);
+                    }
                 }
                 if let Some(rect) = ctx.privacy_banner_opt_in_rect
                     && rect.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
@@ -4506,6 +4541,10 @@ impl AppView {
                                 welcome_announcement_expanded: self.welcome_announcement.expanded,
                                 upgrade_cta: hero_cta.map(|(_owner, label, _)| label),
                                 privacy_banner,
+                                pending_update_version: self
+                                    .update_notice
+                                    .pending_version
+                                    .as_deref(),
                                 #[cfg(feature = "local-workspace")]
                                 workspace_mode: self.welcome_workspace_mode,
                                 #[cfg(feature = "local-workspace")]
@@ -4546,6 +4585,8 @@ impl AppView {
                                 result.privacy_banner_terms_rect;
                             self.welcome_privacy_banner_policy_rect =
                                 result.privacy_banner_policy_rect;
+                            self.update_notice.update_rect = result.update_rect;
+                            self.update_notice.dismiss_rect = result.dismiss_rect;
                             #[cfg(feature = "local-workspace")]
                             {
                                 self.welcome_workspace_mode_rects = result.workspace_mode_rects;

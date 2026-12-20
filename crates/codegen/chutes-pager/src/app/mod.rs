@@ -729,7 +729,15 @@ async fn bounded_connect(
 /// Main entry point: connect to agent, init terminal, run event loop, restore.
 /// If a session ID is provided via `--resume` / `--load` / `--continue`, the pager skips the welcome screen and immediately loads that session.
 /// The load replays the session's history; sessions not found locally are restored from remote storage.
-pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
+pub enum AppRunOutcome {
+    Exited,
+    QuitForUpdate { version: String },
+}
+
+pub async fn run(
+    mut args: PagerArgs,
+    bg_update_rx: Option<tokio::sync::oneshot::Receiver<Option<String>>>,
+) -> anyhow::Result<AppRunOutcome> {
     let screen_mode_override = screen_mode_relaunch::take_screen_mode_env_override();
     let cancel = CancellationToken::new();
     let startup_start = std::time::Instant::now();
@@ -1213,13 +1221,16 @@ pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
         remote_settings,
         term_state,
         materialized,
+        bg_update_rx,
         writer_event_rx,
         &mut reader_thread,
     )
     .await;
     signal_handler::clear_quit_notify();
     let forced_exit_code = match &result {
-        Ok(run_result) if run_result.relaunch.is_some() => None,
+        Ok(run_result) if run_result.relaunch.is_some() || run_result.quit_for_update.is_some() => {
+            None
+        }
         Ok(_) => Some(0),
         Err(_) => Some(1),
     };
@@ -1258,6 +1269,9 @@ pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
     }
     match result {
         Ok(run_result) => {
+            if let Some(version) = run_result.quit_for_update {
+                return Ok(AppRunOutcome::QuitForUpdate { version });
+            }
             if let Some(msg) = run_result.trust_quit_error.as_deref()
                 && terminal_reading
             {
@@ -1278,7 +1292,7 @@ pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
                         );
                     }
                 }
-                return Ok(());
+                return Ok(AppRunOutcome::Exited);
             }
             if let Some(info) = run_result.exit_info
                 && terminal_reading
@@ -1286,7 +1300,7 @@ pub async fn run(mut args: PagerArgs) -> anyhow::Result<()> {
                 let width = crossterm::terminal::size().map_or(80, |(cols, _)| cols as usize);
                 print_exit_resume_hint(&info, width, &mut io::stderr());
             }
-            Ok(())
+            Ok(AppRunOutcome::Exited)
         }
         Err(run_error) => Err(run_error),
     }

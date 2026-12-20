@@ -3012,6 +3012,22 @@ fn refresh_mcp_list_clears_managed_connectors_wait() {
         [Effect::FetchMcpsList { cache: false, .. }]
     ));
 }
+#[test]
+fn accepting_pending_update_requests_quit_with_version() {
+    let mut app = test_app();
+    app.update_notice.pending_version = Some("2.0.14".into());
+    let effects = dispatch(Action::QuitForUpdate, &mut app);
+    assert_eq!(app.update_notice.quit_version.as_deref(), Some("2.0.14"));
+    assert!(matches!(effects.last(), Some(Effect::Quit)), "{effects:?}");
+}
+#[test]
+fn dismissing_pending_update_clears_notice_without_quitting() {
+    let mut app = test_app();
+    app.update_notice.pending_version = Some("2.0.14".into());
+    let effects = dispatch(Action::DismissUpdate, &mut app);
+    assert!(app.update_notice.pending_version.is_none());
+    assert!(effects.is_empty(), "{effects:?}");
+}
 fn agent_ref(app: &AppView, id: AgentId) -> &AgentView {
     let Some(agent) = app.agents.get(&id) else {
         panic!("expected agent {id:?}");

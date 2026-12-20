@@ -167,6 +167,21 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
     app.reconcile_foreign_resume_launch();
     let effects = match action {
         Action::Quit | Action::QuitConfirmed => confirmed_quit(app),
+        Action::QuitForUpdate => {
+            let Some(version) = app.update_notice.pending_version.clone() else {
+                return vec![];
+            };
+            let mut effects = unregister_all_active_sessions(app);
+            app.update_notice.quit_version = Some(version);
+            effects.push(Effect::Quit);
+            effects
+        }
+        Action::DismissUpdate => {
+            app.update_notice.pending_version = None;
+            app.update_notice.update_rect = None;
+            app.update_notice.dismiss_rect = None;
+            vec![]
+        }
         Action::ResumeForeignSession => {
             let Some(hint) = app.take_foreign_resume_hint() else {
                 return vec![];

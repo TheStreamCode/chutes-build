@@ -43,7 +43,7 @@ Location: `~/.chutes-build/config.toml`. If the file is missing, Chutes Build us
 
 ```toml
 [cli]
-auto_update = true                     # compatibility: automatic checks were removed
+auto_update = true                     # check npm on startup and show update notices
 
 [agent]
 # name = "chutes-build"                  # default agent on interactive `chutes-build` (no --plan / --agent-profile)
@@ -617,7 +617,7 @@ A complete config for enterprise use:
 
 ```toml
 [cli]
-auto_update = false                    # compatibility: automatic checks were removed
+auto_update = false                    # skip the startup npm update check
 
 [auth]
 # Dormant in this build: parsed but never honored (API key only).

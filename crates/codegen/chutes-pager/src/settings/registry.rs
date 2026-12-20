@@ -1032,7 +1032,7 @@ mod tests {
                 ("auto_update", SettingKind::Bool { default }) => {
                     assert!(
                         *default,
-                        "auto_update registry default must remain true for compatibility"
+                        "auto_update default must stay enabled for startup checks"
                     );
                 }
                 // vim_mode: Option<bool>; None reads as false

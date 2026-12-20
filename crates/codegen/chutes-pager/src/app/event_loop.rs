@@ -233,6 +233,8 @@ pub(crate) struct RunResult {
     /// When set, the process should re-exec into the other screen mode after terminal restore.
     /// See `/minimal` and `/fullscreen`.
     pub relaunch: Option<super::app_view::ScreenModeRelaunch>,
+    /// When set, the user accepted the update notice: the caller installs this version after restore.
+    pub quit_for_update: Option<String>,
 }
 /// In-flight reconnect re-initialization, tied to the agents whose reload windows it opened.
 /// Completion lands on them even if the user switches views (or closes one) while the re-init runs.
@@ -1056,6 +1058,7 @@ pub(crate) async fn run(
     remote_settings: Option<chutes_shell::util::config::RemoteSettings>,
     mut term_state: TerminalState,
     materialized: crate::app::session_startup::MaterializedStartup,
+    mut bg_update_rx: Option<tokio::sync::oneshot::Receiver<Option<String>>>,
     mut writer_event_rx: tokio::sync::mpsc::UnboundedReceiver<WriterEvent>,
     reader_thread: &mut ReaderThread,
 ) -> anyhow::Result<RunResult> {
@@ -2147,6 +2150,19 @@ pub(crate) async fn run(
                 break;
             }
 
+            update = async {
+                match bg_update_rx.as_mut() {
+                    Some(rx) => rx.await.ok().flatten(),
+                    None => None,
+                }
+            }, if bg_update_rx.is_some() => {
+                bg_update_rx = None;
+                if let Some(version) = update {
+                    app.update_notice.pending_version = Some(version);
+                    presenter.request(false);
+                }
+            }
+
             writer_event = writer_event_rx.recv() => {
                 let Some(writer_event) = writer_event else {
                     app.finish_startup(chutes_telemetry::startup::StartupOutcome::Error);
@@ -3114,6 +3130,7 @@ fn finish_run(app: &mut AppView) -> RunResult {
         exit_info,
         trust_quit_error: app.trust_quit_error.clone(),
         relaunch: app.relaunch.clone(),
+        quit_for_update: app.update_notice.quit_version.clone(),
     }
 }
 /// Result of draining and processing terminal events.

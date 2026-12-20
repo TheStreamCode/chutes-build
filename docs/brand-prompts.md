@@ -69,7 +69,7 @@ brain or circuit motifs. Must crop well to 2:1 and 16:9.
 
 Overlay in CSS, not in the image: eyebrow monospace `❯ chutes-build`; title
 `Chutes Build`; subtitle `Terminal coding agent for the Chutes ecosystem.`;
-chips `no telemetry`, `no phone-home`, `no self-update`, `Rust`, `Apache-2.0`;
+chips `no telemetry`, `opt-out update check`, `Rust`, `Apache-2.0`;
 footer `github.com/TheStreamCode/chutes-build`. Do not add speed claims until
 they are measured. For the dark variant swap paper and ink and keep the copper
 and pale-blue accents.
@@ -114,6 +114,6 @@ illustration, crisp at large size.
 Cover typography: eyebrow `❯ chutes-build` in JetBrains Mono; two-line
 `Chutes / Build.` title in Manrope 800 with a copper circular period; tagline
 `A Chutes-native terminal coding agent.` in Instrument Serif, second half
-italic; chips `no telemetry`, `no phone-home`, `no self-update`, `Rust`,
-`Apache-2.0`; footer `github.com/TheStreamCode/chutes-build` with
+italic; chips `no telemetry`, `opt-out update check`, `Rust`, `Apache-2.0`;
+footer `github.com/TheStreamCode/chutes-build` with
 `Open source · MCP · ACP`.

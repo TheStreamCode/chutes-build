@@ -27,17 +27,23 @@ permissions), including the bootstrap templates written on first run.
 search, remote workspace exposure, and upstream managed configuration commands
 are disabled — compiled out through `chutes-build-core::product`, with their
 endpoints pointed at a closed loopback port rather than left resolvable.
-Automatic update checks are compiled out as well; the `chutes-build update`
-command contacts the Chutes release channel only when you run it, and installs
-only a version you explicitly request.
+At startup, when `[cli].auto_update` is enabled (the default), Chutes Build
+checks npm's public `latest` metadata for `chutes-build`. This is one anonymous
+HTTPS GET to the configured npm registry, with a static user agent and no
+credentials, installation id, query parameters or other user data. A failed or
+offline check is silent. The result only drives a dismissible update notice;
+nothing is installed until you choose **Update now**, which exits the TUI and
+runs `npm install -g chutes-build@latest`. Disable the startup check with
+**Settings → Auto-update**, `[cli].auto_update = false`, `--no-auto-update` or
+`CHUTES_BUILD_DISABLE_AUTOUPDATER=1`. `chutes-build update` remains explicit.
 
 There is no coding-data retention opt-in. Upstream offers one, both as a settings
 row and as a startup banner; here the setting is locked with the reason shown
 inline and the banner never appears, because the control would have nothing to
 enable. Nothing in this build sends your prompts, code, or traces to us or to
 anyone else for retention or training. Session storage is forced to local mode
-even if inherited write-back settings are present. Updates are installed
-manually.
+even if inherited write-back settings are present. Updates are installed only
+on explicit user action.
 
 Sampling diagnostics are disabled by default. When explicitly enabled with
 `--log-sampling` or `CHUTES_BUILD_LOG_SAMPLING=1`, the local

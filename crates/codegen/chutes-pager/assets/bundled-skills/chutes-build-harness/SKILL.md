@@ -113,9 +113,10 @@ read at session start; changing it mid-session requires a new session.
 - A skill appears missing: bundled skills are materialized under
   `~/.chutes-build/bundled/skills` at startup; user and repository skills shadow
   them. List skills through the `skill` tool description.
-- `update --check` uses the npm registry in this fork and prints the npm update
-  command; self-update is disabled. Update with
-  `npm install -g chutes-build@latest`.
+- The interactive TUI checks npm at startup unless `[cli].auto_update = false`
+  and shows a dismissible update notice with an **Update now** action that runs
+  `npm install -g chutes-build@latest` after exit. `update --check` is the
+  manual check; self-install beyond that action is disabled.
 - Long output or context pressure: read ranges instead of whole files, grep
   before reading, summarize tool results, and let the harness compact the
   conversation. Do not re-derive facts already established.

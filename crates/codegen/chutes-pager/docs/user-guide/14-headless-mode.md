@@ -41,7 +41,7 @@ Chutes Build processes the prompt, runs any necessary tools, and prints the resu
 | `--prompt-json <JSON>`  | Prompt as JSON content blocks                         |
 | `--prompt-file <PATH>`  | Prompt from a file                                    |
 | `--verbatim`            | Send prompt exactly as given                          |
-| `--no-auto-update`      | Compatibility flag; automatic update checks were removed |
+| `--no-auto-update`      | Skip the startup update check for this session |
 | `--sandbox <PROFILE>`   | Sandbox profile for filesystem/network access         |
 
 > **Note:** `--tools`, `--disallowed-tools`, `--max-turns`, and `--agents` are headless-only flags. If used in the interactive TUI, a warning is printed and the flag is ignored. `--reasoning-effort`/`--effort`, `--permission-mode`, `--allow`, and `--deny` work in both modes. For more flags (agents and worktrees), see [Additional Headless Flags](#additional-headless-flags).
@@ -634,10 +634,12 @@ chutes-build -p "..."
 
 ## Update Check Suppression
 
-Automatic update checks were removed from this build, so the controls below
-are compatibility surface: they are accepted, but no launch-time check runs and
-they have no effect. The explicit `chutes-build update` command is the only
-path that contacts the release channel.
+The interactive TUI checks npm's public `latest` metadata at startup when
+automatic update checks are enabled. The check is a single anonymous GET with
+no credentials or installation id; an offline or failed check is silent. It
+shows a dismissible update notice, and only **Update now** installs the new
+version. Use any control below to skip the check; the explicit
+`chutes-build update --check` command always remains available.
 
 | Method                          | Scope     |
 | ------------------------------- | --------- |

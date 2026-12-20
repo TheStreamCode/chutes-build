@@ -116,16 +116,16 @@ their version-specific value syntax.
 | `sessions` | Manage the local session registry | `list`, `search`, `delete`; local store only (no remote registry) |
 | `setup` | Fetch and install your team's managed configuration | `--json` prints the report instead of writing; without a deployment key (or a configured operator endpoint) it exits with guidance |
 | `trace <SESSION_ID>` | Create a local trace archive | `--output`, `--json` |
-| `update` | Check the Chutes release channel, or install a version on request | `--check`, `--json`. Automatic self-update was removed from this build; the command contacts the release channel only when run and installs only a version you request |
+| `update` | Check npm for a newer version, or install a version on request | `--check`, `--json`. The interactive TUI also checks npm's `latest` metadata on startup unless `[cli].auto_update = false` (or `--no-auto-update`) and shows a dismissible notice. Nothing installs automatically; accepting the notice exits the TUI and runs the npm install |
 | `version` (`v`) | Print version/channel information | `--json` |
 | `worktree` | Manage tracked git worktrees | `list`, `show`, `rm`, `gc`, `db` |
 | `wrap <CMD>...` | Forward OSC 52 clipboard writes from a local PTY | Pass the wrapped command and arguments verbatim |
 
 The inherited remote session/share and workspace-exposure commands are not part of
 the Chutes Build CLI. `setup` needs a deployment key (or a configured operator
-endpoint) and exits with guidance when neither exists; `update` contacts the
-  Chutes release channel only on explicit request and reports honestly when the
-  channel is unavailable. `trace` only writes a local archive.
+endpoint) and exits with guidance when neither exists; `update` contacts npm
+  and reports honestly when the registry is unavailable. `trace` only writes a
+  local archive.
 
 ## Agent server
 

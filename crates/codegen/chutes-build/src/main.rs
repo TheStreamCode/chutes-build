@@ -2594,9 +2594,58 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
         .await;
     }
     enforce_version_policy_or_exit();
-    chutes_pager::app::run(args).await?;
+    let bg_update_rx = spawn_update_check(&update_config, args.no_auto_update).await;
+    if let chutes_pager::app::AppRunOutcome::QuitForUpdate { version } =
+        chutes_pager::app::run(args, bg_update_rx).await?
+    {
+        chutes_sandbox::flush();
+        eprintln!("\nUpdating Chutes Build to v{version}...");
+        match auto_update::run_install_script(
+            "npm",
+            Some(&version),
+            &update_config,
+            auto_update::CliUpdateTrigger::UserCommand,
+        )
+        .await
+        {
+            Ok(()) => eprintln!("Update installed. Run `chutes-build` to start."),
+            Err(e) => eprintln!("{e:#}"),
+        }
+        return Ok(());
+    }
     chutes_sandbox::flush();
     Ok(())
+}
+/// Start a best-effort npm update check for the TUI when automatic checks are
+/// enabled. The check is a single anonymous GET to the registry's `latest`
+/// metadata endpoint; failures stay silent and never delay startup.
+async fn spawn_update_check(
+    update_config: &UpdateConfig,
+    no_auto_update: bool,
+) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
+    if no_auto_update
+        || (cfg!(debug_assertions) && std::env::var_os("CHUTES_BUILD_AUTO_UPDATE").is_none())
+        || std::env::var_os("CHUTES_BUILD_DISABLE_AUTOUPDATER")
+            .is_some_and(|v| env_flag_enabled(&v.to_string_lossy()))
+        || chutes_shell::util::config::load_config()
+            .await
+            .cli
+            .auto_update
+            == Some(false)
+    {
+        return None;
+    }
+    let npm_registry = update_config.npm_registry.clone();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        match chutes_update::version::fetch_npm_update(npm_registry.as_deref()).await {
+            Ok(update) => {
+                let _ = tx.send(update);
+            }
+            Err(e) => tracing::debug!(error = %e, "automatic update check failed"),
+        }
+    });
+    Some(rx)
 }
 /// Build an [`UpdateConfig`] from the current environment and config files.
 fn build_update_config() -> UpdateConfig {

@@ -185,6 +185,20 @@ pub async fn fetch_npm_latest_version(npm_registry: Option<&str>) -> Result<Stri
     Ok(package.version)
 }
 
+/// Return `latest` when it is a valid version newer than `current`.
+pub fn newer_npm_version(current: &str, latest: &str) -> Option<String> {
+    let current = semver::Version::parse(current).ok()?;
+    let latest = semver::Version::parse(latest).ok()?;
+    (latest > current).then(|| latest.to_string())
+}
+
+/// Fetch the npm `latest` tag and return it only when it is newer than the
+/// running binary. The request carries no credentials or installation id.
+pub async fn fetch_npm_update(npm_registry: Option<&str>) -> Result<Option<String>> {
+    let latest = fetch_npm_latest_version(npm_registry).await?;
+    Ok(newer_npm_version(&get_installed_chutes_version(), &latest))
+}
+
 pub async fn fetch_npm_tag_for_test(tag: &str, npm_registry: Option<&str>) -> Result<String> {
     fetch_npm_tag(tag, npm_registry).await
 }
@@ -809,5 +823,17 @@ mod tests {
             checked_at: "not-rfc3339".to_string(),
         };
         assert!(!bad.is_fresh(now, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn newer_npm_version_only_returns_a_newer_semver() {
+        assert_eq!(
+            newer_npm_version("2.0.13", "2.0.14").as_deref(),
+            Some("2.0.14")
+        );
+        assert_eq!(newer_npm_version("2.0.13", "2.0.13"), None);
+        assert_eq!(newer_npm_version("2.0.14", "2.0.13"), None);
+        assert_eq!(newer_npm_version("not-a-version", "2.0.14"), None);
+        assert_eq!(newer_npm_version("2.0.13", "not-a-version"), None);
     }
 }

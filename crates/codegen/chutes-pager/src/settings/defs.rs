@@ -1343,8 +1343,9 @@ pub fn default_settings() -> Vec<SettingMeta> {
             category: SettingCategory::Advanced,
             owner: SettingOwner::Shell,
             label: "Auto-update",
-            description: "Compatibility setting only: automatic update checks were removed, \
-                          so this value has no effect.",
+            description: "Check npm for a newer Chutes Build on startup and show a dismissible \
+                          update notice. The update is installed only after you accept it. \
+                          Disable to skip the registry request.",
             keywords: &[
                 "auto", "update", "updates", "upgrade", "version", "install", "channel",
             ],

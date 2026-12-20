@@ -155,6 +155,10 @@ pub struct WelcomeRenderResult {
     /// Whether a "Changelog" menu action was rendered (above Quit).
     /// The input handler uses it to map the extra menu row to the release-notes action once markdown is available.
     pub changelog_action_present: bool,
+    /// Hit-test rect for the update notice's "Update now" button.
+    pub update_rect: Option<Rect>,
+    /// Hit-test rect for the update notice's "Dismiss" button.
+    pub dismiss_rect: Option<Rect>,
     /// Hit-test rect for the clickable changelog info block (opens release notes).
     pub changelog_cta_rect: Option<Rect>,
     /// Whether the announcement overflowed (the "expandable" signal).
@@ -748,6 +752,8 @@ pub struct WelcomeRenderParams<'a> {
     pub upgrade_cta: Option<&'a str>,
     /// Non-blocking welcome privacy banner above the prompt.
     pub privacy_banner: bool,
+    /// Latest npm version when an update notice should be shown above the prompt.
+    pub pending_update_version: Option<&'a str>,
     /// Chat-mode workspace picker selection (`local-workspace` feature).
     #[cfg(feature = "local-workspace")]
     pub workspace_mode: WelcomeWorkspaceMode,
@@ -1863,9 +1869,13 @@ fn render_welcome_done(
         msg_lines + action_line + 1 // +1 for buffer spacing
     });
     let has_resume_tip = p.foreign_resume_hint.is_some();
-    // Tip slot precedence: privacy banner (wraps, so its height depends on width), then resume hint, then random tip
+    let has_update_tip = p.pending_update_version.is_some();
+    // Tip slot precedence: update notice, privacy banner (wraps, so its
+    // height depends on width), resume hint, then random tip
     let tip_height = if !show_picker {
-        if p.privacy_banner {
+        if has_update_tip {
+            1u16
+        } else if p.privacy_banner {
             // Same inset the banner paint below uses, so the reserved rows and the wrapped row count can't drift
             let inset = prompt::prompt_inset(p.compact);
             crate::views::privacy_banner::height(content_area.width.saturating_sub(inset * 2))
@@ -2157,6 +2167,8 @@ fn render_welcome_done(
     let mut privacy_banner_opt_out_rect: Option<Rect> = None;
     let mut privacy_banner_terms_rect: Option<Rect> = None;
     let mut privacy_banner_policy_rect: Option<Rect> = None;
+    let mut update_rect: Option<Rect> = None;
+    let mut dismiss_rect: Option<Rect> = None;
     let (cursor_pos, post_flush_escapes) = if show_picker {
         (None, None)
     } else if !p.has_access {
@@ -2266,8 +2278,70 @@ fn render_welcome_done(
         );
         (None, None)
     } else {
-        // Privacy banner owns the tip slot when visible (above the prompt)
-        if p.privacy_banner && layout.tip.height > 0 {
+        // The update notice owns the tip slot while pending, ahead of the
+        // privacy banner and the foreign-session hint.
+        if let Some(version) = p.pending_update_version
+            && layout.tip.height > 0
+        {
+            let [_, tip_centered, _] = Layout::horizontal([
+                Constraint::Min(0),
+                Constraint::Length(content_area.width),
+                Constraint::Min(0),
+            ])
+            .flex(Flex::Center)
+            .areas(layout.tip);
+            let inset = prompt::prompt_inset(p.compact);
+            let tip_inset = Rect {
+                x: tip_centered.x + inset,
+                y: tip_centered.y,
+                width: tip_centered.width.saturating_sub(inset * 2),
+                height: tip_centered.height,
+            };
+            let accent = Style::default().fg(theme.accent_user);
+            let accent_bold = accent.add_modifier(Modifier::BOLD);
+            let prefix = format!("Update available: v{version}");
+            let update_label = "[Update now]";
+            let dismiss_label = "[Dismiss]";
+            let gap = "  ";
+            let prefix_width = UnicodeWidthStr::width(prefix.as_str()) as u16;
+            let update_width = UnicodeWidthStr::width(update_label) as u16;
+            let dismiss_width = UnicodeWidthStr::width(dismiss_label) as u16;
+            let gap_width = UnicodeWidthStr::width(gap) as u16;
+            let total_width = prefix_width + gap_width + update_width + gap_width + dismiss_width;
+            if tip_inset.height > 0 && total_width <= tip_inset.width {
+                let x = tip_inset.x + tip_inset.width.saturating_sub(total_width) / 2;
+                let line = Line::from(vec![
+                    Span::styled(prefix, accent),
+                    Span::styled(gap, accent),
+                    Span::styled(update_label, accent_bold),
+                    Span::styled(gap, accent),
+                    Span::styled(dismiss_label, accent),
+                ]);
+                Paragraph::new(line)
+                    .style(Style::default().bg(theme.bg_base))
+                    .render(tip_inset, buf);
+                update_rect = Some(Rect {
+                    x: x + prefix_width + gap_width,
+                    y: tip_inset.y,
+                    width: update_width,
+                    height: 1,
+                });
+                dismiss_rect = Some(Rect {
+                    x: x + prefix_width + gap_width + update_width + gap_width,
+                    y: tip_inset.y,
+                    width: dismiss_width,
+                    height: 1,
+                });
+            } else {
+                let line = Line::from(vec![
+                    Span::styled("Update: ", accent),
+                    Span::styled(format!("v{version} available"), accent),
+                ]);
+                Paragraph::new(line)
+                    .style(Style::default().bg(theme.bg_base))
+                    .render(tip_inset, buf);
+            }
+        } else if p.privacy_banner && layout.tip.height > 0 {
             let [_, tip_centered, _] = Layout::horizontal([
                 Constraint::Min(0),
                 Constraint::Length(content_area.width),
@@ -2290,7 +2364,8 @@ fn render_welcome_done(
         }
 
         // Recent foreign session: offer a one-click resume in the tip area.
-        if !p.privacy_banner
+        if p.pending_update_version.is_none()
+            && !p.privacy_banner
             && let Some(hint) = p.foreign_resume_hint
             && layout.tip.height > 0
         {
@@ -2358,7 +2433,10 @@ fn render_welcome_done(
             p.prompt_focus,
             prompt,
             &usage_info,
-            if p.privacy_banner || p.foreign_resume_hint.is_some() {
+            if p.pending_update_version.is_some()
+                || p.privacy_banner
+                || p.foreign_resume_hint.is_some()
+            {
                 // Banner/resume tip already rendered above with custom styling.
                 None
             } else {
@@ -2399,6 +2477,8 @@ fn render_welcome_done(
         privacy_banner_opt_out_rect,
         privacy_banner_terms_rect,
         privacy_banner_policy_rect,
+        update_rect,
+        dismiss_rect,
         #[cfg(feature = "local-workspace")]
         workspace_mode_rects,
     }
@@ -3015,6 +3095,7 @@ mod tests {
             welcome_announcement_expanded: false,
             upgrade_cta: None,
             privacy_banner: false,
+            pending_update_version: None,
             #[cfg(feature = "local-workspace")]
             workspace_mode: WelcomeWorkspaceMode::Sandbox,
             #[cfg(feature = "local-workspace")]
@@ -3056,6 +3137,24 @@ mod tests {
             assert!(text.contains("2m ago"), "{text}");
             assert!(text.contains("ctrl+u"), "{text}");
         }
+    }
+    #[test]
+    fn pending_update_notice_renders_clickable_update_and_dismiss_actions() {
+        let auth = AuthState::Done;
+        let trust = TrustState::Done;
+        let mut params = render_params(&auth, &trust, None);
+        params.pending_update_version = Some("9.9.9");
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buf = Buffer::empty(area);
+        let mut prompt = PromptWidget::new();
+        let mut picker = PickerState::default();
+        let result = render_welcome(area, &mut buf, &params, &mut prompt, &mut picker);
+        let text = buffer_text(&buf);
+        assert!(text.contains("Update available: v9.9.9"), "{text}");
+        assert!(text.contains("[Update now]"), "{text}");
+        assert!(text.contains("[Dismiss]"), "{text}");
+        assert!(result.update_rect.is_some());
+        assert!(result.dismiss_rect.is_some());
     }
 
     fn png() -> [u8; 8] {

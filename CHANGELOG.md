@@ -8,6 +8,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [2.0.13] - 2026-12-20
 
+### Added
+
+- The interactive TUI checks npm's public `latest` metadata at startup and
+  shows a dismissible update notice with **Update now** and **Dismiss**. Update
+  now exits the TUI and runs `npm install -g chutes-build@latest`; the startup
+  check sends no credentials or user data and can be disabled with
+  `[cli].auto_update = false`, `--no-auto-update`, or
+  `CHUTES_BUILD_DISABLE_AUTOUPDATER=1`.
+
 ### Changed
 
 - Optional built-in tools are now loaded on demand through `search_tool`, which

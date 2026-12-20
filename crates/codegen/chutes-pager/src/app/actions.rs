@@ -77,6 +77,10 @@ impl ModelChoice {
 pub enum Action {
     /// Quit the application.
     Quit,
+    /// Quit so the caller can install the pending update.
+    QuitForUpdate,
+    /// Hide the pending update notice for this session.
+    DismissUpdate,
     /// Resume the recent foreign session offered on the launch welcome screen.
     ResumeForeignSession,
     /// Re-exec into the other screen mode (`true` means minimal).
@@ -603,8 +607,8 @@ pub enum Action {
     /// Commit the `show_tips` preference. Persisted to `[cli].show_tips`.
     /// Restart-required: tips are resolved once at startup.
     SetShowTips(bool),
-    /// Commit the `auto_update` compatibility preference. Persisted to `[cli].auto_update`.
-    /// It has no effect: automatic update checks were removed.
+    /// Commit the `auto_update` preference. Persisted to `[cli].auto_update`.
+    /// Takes effect on the next launch: it controls the startup npm update check.
     SetAutoUpdate(bool),
     /// Commit `[ui.display_refresh].auto_cadence_enabled`. Restart-required: cadence is pinned once at startup.
     SetDisplayRefreshAutoCadence(bool),

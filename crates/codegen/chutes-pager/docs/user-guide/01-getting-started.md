@@ -34,10 +34,14 @@ chutes-build --version
 
 ### Updating
 
-Chutes Build does not update itself. It never contacts an update server, by
-design: `chutes-build update` reports where to get a newer version rather than
-fetching one. To upgrade, re-run the npm install above or download a newer
-release.
+Chutes Build checks npm's public `latest` metadata on startup, when
+`[cli].auto_update` is enabled (the default), and shows a dismissible update
+notice when a newer version exists. It does not install anything until you
+choose **Update now** in that notice, which exits the TUI and runs
+`npm install -g chutes-build@latest`. To update manually, run
+`chutes-build update --check`, then the npm command it prints, or download a
+newer release. Disable the startup check with **Settings → Auto-update**,
+`[cli].auto_update = false`, or `--no-auto-update`.
 
 ---
 

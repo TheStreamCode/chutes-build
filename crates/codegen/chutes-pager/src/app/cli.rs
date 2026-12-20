@@ -373,7 +373,7 @@ pub struct LeaderArgs {
     /// Keep the leader running after the last client disconnects.
     #[arg(long)]
     pub no_exit_on_disconnect: bool,
-    /// Compatibility flag; automatic update checks were removed from this build.
+    /// Skip the startup npm update check for this leader.
     #[arg(long, hide = true)]
     pub no_auto_update: bool,
     /// Internal marker: this leader was spawned by a client, not by an external supervisor.
@@ -714,7 +714,7 @@ pub struct PagerArgs {
     /// Enable client-side file writes.
     #[arg(long = "fs-write", hide = true)]
     pub fs_write: bool,
-    /// Compatibility flag; automatic update checks were removed from this build.
+    /// Skip the startup npm update check for this session.
     #[arg(long = "no-auto-update", hide = true)]
     pub no_auto_update: bool,
     /// Enable the runtime turn-end TodoGate for this session.

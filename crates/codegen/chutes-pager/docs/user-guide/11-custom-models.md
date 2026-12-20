@@ -465,7 +465,7 @@ A complete config for an enterprise deployment with custom models:
 
 ```toml
 [cli]
-auto_update = false                    # compatibility: automatic checks were removed
+auto_update = false                    # skip the startup npm update check
 
 [auth]
 # Dormant in this build: parsed but never honored (API key only).

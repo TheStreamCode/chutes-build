@@ -137,12 +137,19 @@ publishes the resolved credentials on the call context) +
 ## 3. Privacy and network
 
 3.1. No telemetry, no remote crash/error reporting, no remote control of the
-machine, no voice dictation to third-party STT, no phone-home updates, no
-upstream session sharing. Withheld via `Distribution`, not via defaults a
-config could re-enable.
+machine, no voice dictation to third-party STT, and no upstream session
+sharing. The only automatic outbound check is one anonymous HTTPS GET for
+`chutes-build` `latest` metadata from the configured npm registry, enabled by
+default and disabled by `[cli].auto_update = false`, `--no-auto-update`, or
+`CHUTES_BUILD_DISABLE_AUTOUPDATER=1`. It MUST NOT carry credentials,
+installation identifiers, prompts, or other user data; offline or failed
+checks stay silent. It may only drive an update notice, and installation MUST
+require explicit user action. All other privacy boundaries are withheld via
+`Distribution`, not via defaults a config could re-enable.
 
 3.2. Network requests MUST target the Chutes ecosystem (API, inference,
-model catalog) or an explicitly user-configured endpoint. Ambient Chutes
+model catalog), an explicitly user-configured endpoint, or the npm registry for
+the update metadata check and an explicit update install. Ambient Chutes
 credentials MUST NOT be sent to custom or untrusted endpoints, and
 credential/media fetches MUST refuse loopback/private/link-local targets
 (checked at connection time).

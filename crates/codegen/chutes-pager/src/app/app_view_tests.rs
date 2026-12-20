@@ -188,6 +188,7 @@ pub(crate) fn test_app() -> AppView {
         coding_data_write_seq: 0,
         show_tips: None,
         auto_update: None,
+        update_notice: Default::default(),
         ask_user_question_timeout_enabled: None,
         subagent_model_inheritance: crate::settings::FeatureOverrideState::new(
             chutes_shell::agent::config::Feature::SubagentModelInheritance,

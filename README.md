@@ -1,7 +1,7 @@
 # Chutes Build
 
 <p align="center">
-  <img src="assets/chutes/brand/readme-v4/chutes-build-hero.webp" alt="Chutes Build: a paper-craft terminal mascot descends under a copper parachute beside file cards and a terminal window; the title reads Chutes Build. A Chutes-native terminal coding agent, with no telemetry, no phone-home, no self-update, Rust and Apache-2.0." width="100%">
+  <img src="assets/chutes/brand/readme-v4/chutes-build-hero.webp" alt="Chutes Build: a paper-craft terminal mascot descends under a copper parachute beside file cards and a terminal window; the title reads Chutes Build. A Chutes-native terminal coding agent, with no telemetry, an opt-out npm update check, Rust and Apache-2.0." width="100%">
 </p>
 
 [![CI](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml)
@@ -38,7 +38,7 @@ npx chutes-build
 
 Each release also publishes the six platform executables (macOS, Linux and Windows, x64 and arm64) as downloadable assets on the [releases page](https://github.com/TheStreamCode/chutes-build/releases). Older releases carry release notes only, so use npm for those.
 
-There is no automatic self-update: `chutes-build` never checks for updates on its own. `chutes-build update` contacts the Chutes release channel only when you run it (`--check` reads just the channel pointer) and installs nothing unless you ask for a specific version. [`CHANGELOG.md`](CHANGELOG.md) records what changed in each release.
+Chutes Build checks npm's public `latest` metadata on startup (one anonymous request; disable it with **Settings → Auto-update**, `[cli].auto_update = false` or `--no-auto-update`) and shows a dismissible notice when a newer version exists. Nothing is installed until you choose **Update now**, which exits the TUI and runs `npm install -g chutes-build@latest`; `chutes-build update --check` is the manual check. [`CHANGELOG.md`](CHANGELOG.md) records what changed in each release.
 
 ## Quick start
 
@@ -71,7 +71,7 @@ Full documentation lives in the repository: the [documentation hub](docs/README.
 - Headless mode for scripts and CI, plus the Agent Client Protocol (ACP) for editor integrations.
 - Chutes ecosystem tools the agent calls on its own: image generation and editing, speech-to-text and text-to-speech, OCR, and Context7 documentation lookup.
 - Isolated browser automation over the DevTools protocol, with a temporary profile and loopback-only DevTools, plus automatic vision delegation for text-only models.
-- Privacy boundaries compiled in rather than configured out: telemetry, remote error reporting, upload, session sharing, remote workspace exposure and self-update are disabled at build time and their endpoints are deadened. See [`PRIVACY.md`](PRIVACY.md).
+- Privacy boundaries compiled in rather than configured out: telemetry, remote error reporting, upload, session sharing, remote workspace exposure and automatic self-install are disabled at build time and their endpoints are deadened. The opt-out update notice uses one anonymous npm metadata GET. See [`PRIVACY.md`](PRIVACY.md).
 - Permission prompts, a sandbox, local memory, MCP servers, skills, plugins and hooks, documented in the user guide.
 
 ## Related Chutes tools
@@ -106,7 +106,7 @@ Environment variables are read from the process environment; `.env` files are no
 
 ## Privacy and security
 
-Sessions, memory, configuration, logs, traces and generated artifacts stay local unless a documented feature needs a provider request. Telemetry, remote error reporting, trace upload, session sharing, remote workspace exposure, managed remote configuration and automatic updates stay off regardless of inherited configuration values. [`PRIVACY.md`](PRIVACY.md) is the authoritative statement of the data boundaries.
+Sessions, memory, configuration, logs, traces and generated artifacts stay local unless a documented feature needs a provider request. Telemetry, remote error reporting, trace upload, session sharing, remote workspace exposure, managed remote configuration and automatic self-install stay off regardless of inherited configuration values. The only automatic outbound check is the anonymous npm update-metadata GET, controlled by `[cli].auto_update`; disable it if you do not want it. [`PRIVACY.md`](PRIVACY.md) is the authoritative statement of the data boundaries.
 
 Report vulnerabilities privately through [`SECURITY.md`](SECURITY.md), never in a public issue.
 
