@@ -892,7 +892,7 @@ mod tests {
         {
             let _on =
                 chutes_test_support::EnvGuard::set("CHUTES_BUILD_SESSION_LIST_CONVERSATIONS", "1");
-            assert_eq!(conversations_lane_enabled(), false);
+            assert!(!conversations_lane_enabled());
         }
         {
             let _off =
@@ -913,7 +913,7 @@ mod tests {
         {
             let _desktop =
                 chutes_test_support::EnvGuard::set("CHUTES_BUILD_SESSION_LIST_CONVERSATIONS", "1");
-            assert_eq!(conversations_lane_active(), false);
+            assert!(!conversations_lane_active());
         }
     }
     /// Wire pin for the cross-crate `chutes.ai/partial` envelope the pager parses: the serialized reason strings must not drift.
