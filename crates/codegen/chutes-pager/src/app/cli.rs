@@ -29,14 +29,20 @@ pub enum Command {
         /// Ignored (kept for backwards compatibility). The API key is the only auth method.
         #[arg(long, hide = true)]
         legacy: bool,
-        /// Use Chutes Build OAuth via api.chutes.ai.
-        #[arg(long = "oauth", alias = "oidc", conflicts_with_all = ["device_auth"])]
+        /// Legacy OAuth flag, refused in this build (API key only).
+        #[arg(
+            long = "oauth",
+            alias = "oidc",
+            conflicts_with_all = ["device_auth"],
+            hide = true
+        )]
         oauth: bool,
-        /// Use device-code authentication for headless/remote environments.
+        /// Legacy device-code flag, refused in this build (API key only).
         #[arg(
             long = "device-auth",
             visible_alias = "device-code",
-            conflicts_with_all = ["oauth"]
+            conflicts_with_all = ["oauth"],
+            hide = true
         )]
         device_auth: bool,
         /// Authenticate for remote development environments (hidden).
@@ -93,25 +99,25 @@ See ~/.chutes-build/README.md for more information.
     Export(crate::export_cmd::ExportArgs),
     /// Write a local trace archive for a session
     Trace(crate::trace_cmd::TraceArgs),
-    /// Check the Chutes release channel, or install a version on request
+    /// Check npm for a newer Chutes Build, or install a version on request
     Update {
-        /// Check the release channel without installing.
+        /// Check npm for a newer version without installing anything.
         #[arg(long)]
         check: bool,
-        /// Emit machine-readable JSON output (for --check).
+        /// Emit machine-readable JSON output (requires --check).
         #[arg(long)]
         json: bool,
         /// Force re-download and install even if already up to date.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         force_reinstall: bool,
         /// Install a specific version (e.g. 0.1.150 or 0.1.151-alpha.2).
-        #[arg(long)]
+        #[arg(long, hide = true)]
         version: Option<String>,
         /// Switch to the alpha release channel (faster updates, may have bugs).
-        #[arg(long, conflicts_with_all = ["stable", "enterprise"])]
+        #[arg(long, conflicts_with_all = ["stable", "enterprise"], hide = true)]
         alpha: bool,
         /// Switch to the stable release channel (default, weekly releases).
-        #[arg(long, conflicts_with_all = ["alpha", "enterprise"])]
+        #[arg(long, conflicts_with_all = ["alpha", "enterprise"], hide = true)]
         stable: bool,
         /// Switch to the enterprise release channel.
         #[arg(long, conflicts_with_all = ["alpha", "stable"], hide = true)]
@@ -264,7 +270,7 @@ pub struct AgentArgs {
     /// Run authentication before starting the agent
     #[arg(
         long = "reauth",
-        visible_alias = "--reauthenticate",
+        visible_alias = "reauthenticate",
         default_value = "false"
     )]
     pub reauthenticate: bool,
@@ -373,9 +379,6 @@ pub struct LeaderArgs {
     /// Keep the leader running after the last client disconnects.
     #[arg(long)]
     pub no_exit_on_disconnect: bool,
-    /// Skip the startup npm update check for this leader.
-    #[arg(long, hide = true)]
-    pub no_auto_update: bool,
     /// Internal marker: this leader was spawned by a client, not by an external supervisor.
     #[arg(long = "client-spawned", hide = true)]
     pub client_spawned: bool,
@@ -409,8 +412,11 @@ pub struct PagerArgs {
     #[arg(long)]
     pub cwd: Option<PathBuf>,
     /// Use a custom leader socket path instead of the default `~/.chutes-build/leader.sock`.
-    /// A local/branch build can thus run an isolated leader without colliding with the default one already running on the machine
-    /// Name it `~/.chutes-build/leader-*.sock` to keep `chutes-build leader list/kill` able to find it; any other location works but won't be auto-discovered
+    ///
+    /// A local or branch build can thus run an isolated leader without colliding with the
+    /// default one already running on the machine. Name it `~/.chutes-build/leader-*.sock`
+    /// to keep `chutes-build leader list/kill` able to find it; any other location works but
+    /// is not auto-discovered.
     #[arg(
         long = "leader-socket",
         value_name = "PATH",

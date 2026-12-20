@@ -634,12 +634,14 @@ chutes-build -p "..."
 
 ## Update Check Suppression
 
-The interactive TUI checks npm's public `latest` metadata at startup when
-automatic update checks are enabled. The check is a single anonymous GET with
+The interactive TUI checks npm's public `latest` metadata at most once a day
+when automatic update checks are enabled; the result is cached in
+`~/.chutes-build/update-check.json`. The check is a single anonymous GET with
 no credentials or installation id; an offline or failed check is silent. It
-shows a dismissible update notice, and only **Update now** installs the new
-version. Use any control below to skip the check; the explicit
-`chutes-build update --check` command always remains available.
+shows a dismissible update notice, only **Update now** installs the new
+version, and a dismissed version is not offered again. Use any control below to
+skip the check; the explicit `chutes-build update --check` command always
+remains available.
 
 | Method                          | Scope     |
 | ------------------------------- | --------- |

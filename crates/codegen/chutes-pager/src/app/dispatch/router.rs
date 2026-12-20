@@ -177,10 +177,10 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
             effects
         }
         Action::DismissUpdate => {
-            app.update_notice.pending_version = None;
+            let skipped = app.update_notice.pending_version.take();
             app.update_notice.update_rect = None;
             app.update_notice.dismiss_rect = None;
-            vec![]
+            skipped.map(Effect::SkipUpdateVersion).into_iter().collect()
         }
         Action::ResumeForeignSession => {
             let Some(hint) = app.take_foreign_resume_hint() else {

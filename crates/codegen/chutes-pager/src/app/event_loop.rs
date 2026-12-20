@@ -2158,7 +2158,8 @@ pub(crate) async fn run(
             }, if bg_update_rx.is_some() => {
                 bg_update_rx = None;
                 if let Some(version) = update {
-                    app.update_notice.pending_version = Some(version);
+                    app.update_notice.pending_version = Some(version.clone());
+                    app.commit_update_notice(&version);
                     presenter.request(false);
                 }
             }

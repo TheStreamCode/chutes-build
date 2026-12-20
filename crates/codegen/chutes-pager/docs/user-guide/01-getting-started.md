@@ -34,14 +34,16 @@ chutes-build --version
 
 ### Updating
 
-Chutes Build checks npm's public `latest` metadata on startup, when
+Chutes Build checks npm's public `latest` metadata at most once a day, when
 `[cli].auto_update` is enabled (the default), and shows a dismissible update
-notice when a newer version exists. It does not install anything until you
-choose **Update now** in that notice, which exits the TUI and runs
-`npm install -g chutes-build@latest`. To update manually, run
-`chutes-build update --check`, then the npm command it prints, or download a
-newer release. Disable the startup check with **Settings → Auto-update**,
-`[cli].auto_update = false`, or `--no-auto-update`.
+notice when a newer version exists. **Dismiss** hides that version until a newer
+one appears; **Update now** (or `Ctrl+U`) exits the TUI and updates through the
+installer that owns this copy: npm for npm installs, WinGet guidance for WinGet,
+download guidance otherwise. To update manually, run
+`chutes-build update --check`, then the command it prints, or download a newer
+release. Disable the startup check with **Settings → Auto-update**,
+`[cli].auto_update = false`, `--no-auto-update`, or
+`CHUTES_BUILD_DISABLE_AUTOUPDATER=1`.
 
 ---
 

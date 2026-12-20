@@ -130,6 +130,9 @@ pub(crate) fn execute(
     let mut meta = EffectMeta::default();
     let effect_is_send_now = matches!(effect, Effect::SendPromptNow { .. });
     match effect {
+        Effect::SkipUpdateVersion(version) => {
+            chutes_update::version::mark_update_skipped(&version);
+        }
         Effect::RegisterActiveSession { session_id, cwd } => {
             crate::app::signal_handler::set_current_session_id(Some(session_id.clone()));
             if let Err(e) = chutes_active_sessions::register(chutes_active_sessions::ActiveSession {

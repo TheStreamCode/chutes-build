@@ -1446,6 +1446,8 @@ pub enum AfterSessionDelete {
 pub enum Effect {
     /// Run a `command` status line.
     RunStatusLineCommand(StatusLineRun),
+    /// Remember that the user dismissed the update notice for this version.
+    SkipUpdateVersion(String),
     /// Create a new ACP session.
     CreateSession {
         agent_id: AgentId,

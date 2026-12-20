@@ -240,6 +240,17 @@ fn print_sessions_grouped(sessions: &[MergedSession]) {
         return;
     }
 
+    /// Summary column width, leaving room for the ellipsis when a title is cut.
+    const SUMMARY_WIDTH: usize = 50;
+    fn truncate_summary(summary: &str, width: usize) -> String {
+        if summary.chars().count() <= width {
+            return summary.to_string();
+        }
+        let mut truncated: String = summary.chars().take(width.saturating_sub(1)).collect();
+        truncated.push('…');
+        truncated
+    }
+
     // Group by worktree_label, sort alphabetically, None last.
     let mut groups: std::collections::BTreeMap<Option<&str>, Vec<&MergedSession>> =
         std::collections::BTreeMap::new();
@@ -257,8 +268,11 @@ fn print_sessions_grouped(sessions: &[MergedSession]) {
 
     // Labeled groups first (alphabetical), then unlabeled last.
     let none_group = groups.remove(&None);
-    let print_group = |label_line: &str, members: &[&MergedSession]| {
-        println!("\n{label_line}");
+    let print_group = |label_line: &str, members: &[&MergedSession], leading_blank: bool| {
+        if leading_blank {
+            println!();
+        }
+        println!("{label_line}");
         println!("{header}");
         for s in members {
             let first_line;
@@ -272,7 +286,7 @@ fn print_sessions_grouped(sessions: &[MergedSession]) {
             } else {
                 "(no summary)"
             };
-            let truncated: String = summary.chars().take(50).collect();
+            let truncated = truncate_summary(summary, SUMMARY_WIDTH);
             let created = s
                 .created_at
                 .get(..s.created_at.len().min(10))
@@ -290,9 +304,9 @@ fn print_sessions_grouped(sessions: &[MergedSession]) {
 
     for (label, members) in &groups {
         let line = format!("Label: {}", label.unwrap_or(""));
-        print_group(&line, members);
+        print_group(&line, members, true);
     }
     if let Some(members) = &none_group {
-        print_group("(no label)", members);
+        print_group("(no label)", members, !groups.is_empty());
     }
 }

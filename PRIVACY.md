@@ -28,13 +28,16 @@ search, remote workspace exposure, and upstream managed configuration commands
 are disabled — compiled out through `chutes-build-core::product`, with their
 endpoints pointed at a closed loopback port rather than left resolvable.
 At startup, when `[cli].auto_update` is enabled (the default), Chutes Build
-checks npm's public `latest` metadata for `chutes-build`. This is one anonymous
-HTTPS GET to the configured npm registry, with a static user agent and no
-credentials, installation id, query parameters or other user data. A failed or
-offline check is silent. The result only drives a dismissible update notice;
-nothing is installed until you choose **Update now**, which exits the TUI and
-runs `npm install -g chutes-build@latest`. Disable the startup check with
-**Settings → Auto-update**, `[cli].auto_update = false`, `--no-auto-update` or
+checks npm's public `latest` metadata for `chutes-build` at most once a day. This
+is one anonymous HTTPS GET to the configured npm registry, with a static user
+agent and no credentials, installation id, query parameters or other user data.
+The result and the last dismissed version are cached locally in
+`~/.chutes-build/update-check.json`, so later launches reuse them instead of
+contacting the registry. A failed or offline check is silent. The result only
+drives a dismissible update notice; nothing is installed until you choose
+**Update now**, which exits the TUI and updates through the installer that owns
+this copy. Disable the startup check with **Settings → Auto-update**,
+`[cli].auto_update = false`, `--no-auto-update` or
 `CHUTES_BUILD_DISABLE_AUTOUPDATER=1`. `chutes-build update` remains explicit.
 
 There is no coding-data retention opt-in. Upstream offers one, both as a settings

@@ -434,6 +434,56 @@ pub async fn get_installer() -> Option<&'static str> {
     }
 }
 
+/// How an explicit "update now" request from the interactive TUI reaches the
+/// files that this install actually owns. Pure so the dispatch is testable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserUpdateAction {
+    /// npm owns this install: run the npm global install.
+    NpmInstall,
+    /// WinGet owns this install: print its upgrade command instead of writing
+    /// into the package directory WinGet verifies by hash.
+    WingetUpgradeHint(String),
+    /// Another installer owns the files: print download or installer guidance.
+    ManualHint(String),
+}
+
+/// The GitHub release page for one version.
+pub fn release_url(version: &str) -> String {
+    format!("https://github.com/TheStreamCode/chutes-build/releases/tag/v{version}")
+}
+
+/// Pick the install path for an explicit update request.
+pub fn user_update_action(installer: Option<&str>, version: &str) -> UserUpdateAction {
+    match installer {
+        Some("npm") => UserUpdateAction::NpmInstall,
+        Some(WINGET) => UserUpdateAction::WingetUpgradeHint(format!(
+            "This install is managed by WinGet. Update with:\n  {UPGRADE_COMMAND}"
+        )),
+        Some(other) => UserUpdateAction::ManualHint(format!(
+            "This install is managed by {other}, so Chutes Build cannot replace it.\n\
+             Download v{version} from {} and update through that installer.",
+            release_url(version)
+        )),
+        None => UserUpdateAction::ManualHint(format!(
+            "Could not detect how Chutes Build was installed.\n\
+             Update with:\n  npm install -g chutes-build@{version}\n\
+             or download it from {}",
+            release_url(version)
+        )),
+    }
+}
+
+/// Install one npm release for an explicit user request.
+/// Unlike `run_install_script`, failures read as an install failure with a
+/// retry command rather than as "Auto-update failed".
+pub fn install_npm_for_user(version: &str, npm_registry: Option<&str>) -> Result<()> {
+    install_npm(Some(version), "stable", npm_registry).map_err(|e| {
+        anyhow::anyhow!(
+            "Update failed: {e:#}\n\nRetry with:\n  npm install -g chutes-build@{version}"
+        )
+    })
+}
+
 /// True when the running executable's raw or canonical path satisfies `is_match`. Package-manager entry points (the
 /// npm bin, WinGet's `Links\chutes-build.exe`) link into the package, so the canonical path names the installer.
 fn running_exe_matches(is_match: fn(&std::path::Path) -> bool) -> bool {

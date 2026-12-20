@@ -3026,7 +3026,30 @@ fn dismissing_pending_update_clears_notice_without_quitting() {
     app.update_notice.pending_version = Some("2.0.14".into());
     let effects = dispatch(Action::DismissUpdate, &mut app);
     assert!(app.update_notice.pending_version.is_none());
-    assert!(effects.is_empty(), "{effects:?}");
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [Effect::SkipUpdateVersion(version)] if version == "2.0.14"
+        ),
+        "dismiss must persist the skipped version: {effects:?}"
+    );
+    assert!(
+        !effects.iter().any(|e| matches!(e, Effect::Quit)),
+        "dismiss must not quit: {effects:?}"
+    );
+}
+
+#[test]
+fn update_notice_reaches_scrollback_when_the_welcome_tip_slot_is_not_drawn() {
+    let mut app = test_app_with_agent();
+    app.screen_mode = crate::app::ScreenMode::Minimal;
+    let before = agent_scrollback_len(&app);
+    app.commit_update_notice("9.9.9");
+    assert_eq!(
+        agent_scrollback_len(&app),
+        before + 1,
+        "minimal mode must surface the notice in scrollback"
+    );
 }
 fn agent_ref(app: &AppView, id: AgentId) -> &AgentView {
     let Some(agent) = app.agents.get(&id) else {

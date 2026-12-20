@@ -1,7 +1,7 @@
 # Chutes Build
 
 <p align="center">
-  <img src="assets/chutes/brand/readme-v4/chutes-build-hero.webp" alt="Chutes Build: a paper-craft terminal mascot descends under a copper parachute beside file cards and a terminal window; the title reads Chutes Build. A Chutes-native terminal coding agent, with no telemetry, an opt-out npm update check, Rust and Apache-2.0." width="100%">
+  <img src="assets/chutes/brand/readme-v4/chutes-build-hero.webp" alt="Chutes Build: a paper-craft terminal mascot descends under a copper parachute beside file cards and a terminal window; the title reads Chutes Build. A Chutes-native terminal coding agent, with no telemetry, an opt-out update check, Rust and Apache-2.0." width="100%">
 </p>
 
 [![CI](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheStreamCode/chutes-build/actions/workflows/ci.yml)
@@ -38,7 +38,7 @@ npx chutes-build
 
 Each release also publishes the six platform executables (macOS, Linux and Windows, x64 and arm64) as downloadable assets on the [releases page](https://github.com/TheStreamCode/chutes-build/releases). Older releases carry release notes only, so use npm for those.
 
-Chutes Build checks npm's public `latest` metadata on startup (one anonymous request; disable it with **Settings → Auto-update**, `[cli].auto_update = false` or `--no-auto-update`) and shows a dismissible notice when a newer version exists. Nothing is installed until you choose **Update now**, which exits the TUI and runs `npm install -g chutes-build@latest`; `chutes-build update --check` is the manual check. [`CHANGELOG.md`](CHANGELOG.md) records what changed in each release.
+Chutes Build checks npm's public `latest` metadata at most once a day (one anonymous request; disable it with **Settings → Auto-update**, `[cli].auto_update = false` or `--no-auto-update`) and shows a dismissible notice when a newer version exists. Nothing is installed until you choose **Update now**, which exits the TUI and updates through the installer that owns this copy, npm for npm installs, WinGet guidance for WinGet; a dismissed version is not offered again. `chutes-build update --check` is the manual check. [`CHANGELOG.md`](CHANGELOG.md) records what changed in each release.
 
 ## Quick start
 

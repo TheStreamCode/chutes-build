@@ -1870,16 +1870,15 @@ fn render_welcome_done(
     });
     let has_resume_tip = p.foreign_resume_hint.is_some();
     let has_update_tip = p.pending_update_version.is_some();
-    // Tip slot precedence: update notice, privacy banner (wraps, so its
-    // height depends on width), resume hint, then random tip
+    // Tip slot precedence: privacy banner (wraps, so its height depends on
+    // width), update notice, resume hint, then random tip. The privacy
+    // disclosure keeps the slot until the user answers it.
     let tip_height = if !show_picker {
-        if has_update_tip {
-            1u16
-        } else if p.privacy_banner {
+        if p.privacy_banner {
             // Same inset the banner paint below uses, so the reserved rows and the wrapped row count can't drift
             let inset = prompt::prompt_inset(p.compact);
             crate::views::privacy_banner::height(content_area.width.saturating_sub(inset * 2))
-        } else if has_resume_tip {
+        } else if has_update_tip || has_resume_tip {
             1u16
         } else if let Some(tip_text) = p.tip {
             let inset = prompt::prompt_inset(welcome_compact);
@@ -2278,9 +2277,29 @@ fn render_welcome_done(
         );
         (None, None)
     } else {
-        // The update notice owns the tip slot while pending, ahead of the
-        // privacy banner and the foreign-session hint.
-        if let Some(version) = p.pending_update_version
+        // The privacy banner owns the slot first; the update notice shows the
+        // moment the banner is answered.
+        if p.privacy_banner && layout.tip.height > 0 {
+            let [_, tip_centered, _] = Layout::horizontal([
+                Constraint::Min(0),
+                Constraint::Length(content_area.width),
+                Constraint::Min(0),
+            ])
+            .flex(Flex::Center)
+            .areas(layout.tip);
+            let inset = prompt::prompt_inset(p.compact);
+            let tip_inset = Rect {
+                x: tip_centered.x + inset,
+                y: tip_centered.y,
+                width: tip_centered.width.saturating_sub(inset * 2),
+                height: tip_centered.height,
+            };
+            let rects = crate::views::privacy_banner::render(tip_inset, buf, theme, p.mouse_pos);
+            privacy_banner_opt_in_rect = Some(rects.opt_in);
+            privacy_banner_opt_out_rect = Some(rects.opt_out);
+            privacy_banner_terms_rect = Some(rects.terms);
+            privacy_banner_policy_rect = Some(rects.policy);
+        } else if let Some(version) = p.pending_update_version
             && layout.tip.height > 0
         {
             let [_, tip_centered, _] = Layout::horizontal([
@@ -2308,16 +2327,29 @@ fn render_welcome_done(
             let dismiss_width = UnicodeWidthStr::width(dismiss_label) as u16;
             let gap_width = UnicodeWidthStr::width(gap) as u16;
             let total_width = prefix_width + gap_width + update_width + gap_width + dismiss_width;
+            let hint = "ctrl+u";
+            let hint_width = UnicodeWidthStr::width(hint) as u16;
+            let width_with_hint = total_width + gap_width + hint_width;
             if tip_inset.height > 0 && total_width <= tip_inset.width {
-                let x = tip_inset.x + tip_inset.width.saturating_sub(total_width) / 2;
-                let line = Line::from(vec![
+                let show_hint = width_with_hint <= tip_inset.width;
+                let line_width = if show_hint {
+                    width_with_hint
+                } else {
+                    total_width
+                };
+                let x = tip_inset.x + tip_inset.width.saturating_sub(line_width) / 2;
+                let mut spans = vec![
                     Span::styled(prefix, accent),
                     Span::styled(gap, accent),
                     Span::styled(update_label, accent_bold),
                     Span::styled(gap, accent),
                     Span::styled(dismiss_label, accent),
-                ]);
-                Paragraph::new(line)
+                ];
+                if show_hint {
+                    spans.push(Span::styled(gap, accent));
+                    spans.push(Span::styled(hint, Style::default().fg(theme.gray)));
+                }
+                Paragraph::new(Line::from(spans))
                     .style(Style::default().bg(theme.bg_base))
                     .render(tip_inset, buf);
                 update_rect = Some(Rect {
@@ -2334,33 +2366,15 @@ fn render_welcome_done(
                 });
             } else {
                 let line = Line::from(vec![
-                    Span::styled("Update: ", accent),
-                    Span::styled(format!("v{version} available"), accent),
+                    Span::styled("Update ", accent),
+                    Span::styled(format!("v{version} ready"), accent),
+                    Span::styled(" · press ", Style::default().fg(theme.gray)),
+                    Span::styled("ctrl+u", accent_bold),
                 ]);
                 Paragraph::new(line)
                     .style(Style::default().bg(theme.bg_base))
                     .render(tip_inset, buf);
             }
-        } else if p.privacy_banner && layout.tip.height > 0 {
-            let [_, tip_centered, _] = Layout::horizontal([
-                Constraint::Min(0),
-                Constraint::Length(content_area.width),
-                Constraint::Min(0),
-            ])
-            .flex(Flex::Center)
-            .areas(layout.tip);
-            let inset = prompt::prompt_inset(p.compact);
-            let tip_inset = Rect {
-                x: tip_centered.x + inset,
-                y: tip_centered.y,
-                width: tip_centered.width.saturating_sub(inset * 2),
-                height: tip_centered.height,
-            };
-            let rects = crate::views::privacy_banner::render(tip_inset, buf, theme, p.mouse_pos);
-            privacy_banner_opt_in_rect = Some(rects.opt_in);
-            privacy_banner_opt_out_rect = Some(rects.opt_out);
-            privacy_banner_terms_rect = Some(rects.terms);
-            privacy_banner_policy_rect = Some(rects.policy);
         }
 
         // Recent foreign session: offer a one-click resume in the tip area.
@@ -3155,6 +3169,46 @@ mod tests {
         assert!(text.contains("[Dismiss]"), "{text}");
         assert!(result.update_rect.is_some());
         assert!(result.dismiss_rect.is_some());
+    }
+
+    #[test]
+    fn update_notice_keeps_a_keyboard_hint_when_it_cannot_fit_the_buttons() {
+        let auth = AuthState::Done;
+        let trust = TrustState::Done;
+        let mut params = render_params(&auth, &trust, None);
+        params.pending_update_version = Some("9.9.9");
+        let area = Rect::new(0, 0, 44, 40);
+        let mut buf = Buffer::empty(area);
+        let mut prompt = PromptWidget::new();
+        let mut picker = PickerState::default();
+        let result = render_welcome(area, &mut buf, &params, &mut prompt, &mut picker);
+        let text = buffer_text(&buf);
+        assert!(text.contains("v9.9.9"), "{text}");
+        assert!(text.contains("ctrl+u"), "{text}");
+        assert!(
+            result.update_rect.is_none() && result.dismiss_rect.is_none(),
+            "narrow fallback must not expose stale hit rects"
+        );
+    }
+
+    #[test]
+    fn privacy_banner_keeps_the_tip_slot_over_the_update_notice() {
+        let auth = AuthState::Done;
+        let trust = TrustState::Done;
+        let mut params = render_params(&auth, &trust, None);
+        params.pending_update_version = Some("9.9.9");
+        params.privacy_banner = true;
+        let area = Rect::new(0, 0, 120, 44);
+        let mut buf = Buffer::empty(area);
+        let mut prompt = PromptWidget::new();
+        let mut picker = PickerState::default();
+        let result = render_welcome(area, &mut buf, &params, &mut prompt, &mut picker);
+        let text = buffer_text(&buf);
+        assert!(
+            !text.contains("Update available"),
+            "the privacy disclosure owns the slot first: {text}"
+        );
+        assert!(result.update_rect.is_none());
     }
 
     fn png() -> [u8; 8] {

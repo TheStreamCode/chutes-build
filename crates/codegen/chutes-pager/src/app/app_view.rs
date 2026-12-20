@@ -1855,6 +1855,25 @@ impl AppView {
     pub fn flush_image_notices_if_root(&mut self) -> bool {
         self.dispatch_depth == 0 && crate::app::dispatch::flush_image_notices(self)
     }
+    /// Commit the update notice into native scrollback for views that never
+    /// paint the welcome tip slot (minimal mode, direct session resume).
+    /// The welcome screen renders the interactive notice, so this is a no-op
+    /// while it is showing.
+    pub fn commit_update_notice(&mut self, version: &str) {
+        if !self.screen_mode.is_minimal() && matches!(self.active_view, ActiveView::Welcome) {
+            return;
+        }
+        if let ActiveView::Agent(id) = self.active_view
+            && let Some(agent) = self.agents.get_mut(&id)
+        {
+            agent
+                .scrollback
+                .push_block(crate::scrollback::block::RenderBlock::system(format!(
+                    "Update available: v{version}. Update with `chutes-build update`."
+                )));
+        }
+    }
+
     /// Show a toast on the currently active view.
     /// Registration (and thus the mismatch notif) finishes during reconnect.
     /// The later "Reconnected." / "Session restored…" line would hide a still-true skew.

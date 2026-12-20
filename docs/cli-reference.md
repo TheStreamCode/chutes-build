@@ -116,7 +116,7 @@ their version-specific value syntax.
 | `sessions` | Manage the local session registry | `list`, `search`, `delete`; local store only (no remote registry) |
 | `setup` | Fetch and install your team's managed configuration | `--json` prints the report instead of writing; without a deployment key (or a configured operator endpoint) it exits with guidance |
 | `trace <SESSION_ID>` | Create a local trace archive | `--output`, `--json` |
-| `update` | Check npm for a newer version, or install a version on request | `--check`, `--json`. The interactive TUI also checks npm's `latest` metadata on startup unless `[cli].auto_update = false` (or `--no-auto-update`) and shows a dismissible notice. Nothing installs automatically; accepting the notice exits the TUI and runs the npm install |
+| `update` | Check npm for a newer version, or install a version on request | `--check`, `--json`. The interactive TUI also checks npm's `latest` metadata at most once a day unless `[cli].auto_update = false` (or `--no-auto-update`) and shows a dismissible notice with a cached, per-version dismissal. Nothing installs automatically; accepting the notice exits the TUI and updates through the installer that owns this copy |
 | `version` (`v`) | Print version/channel information | `--json` |
 | `worktree` | Manage tracked git worktrees | `list`, `show`, `rm`, `gc`, `db` |
 | `wrap <CMD>...` | Forward OSC 52 clipboard writes from a local PTY | Pass the wrapped command and arguments verbatim |

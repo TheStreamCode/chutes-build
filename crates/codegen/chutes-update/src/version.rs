@@ -453,6 +453,138 @@ pub async fn write_version_cache(version: &str, stable_version: Option<&str>) {
     }
 }
 
+/// Default lifetime of the cached startup npm update check. One anonymous
+/// registry request per day is enough to keep the notice current without
+/// contacting npm on every launch.
+pub const DEFAULT_UPDATE_CHECK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Cached outcome of the startup npm update check, kept apart from
+/// `version.json` so it cannot feed `channel_label()`.
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+pub struct UpdateCheckCache {
+    /// Raw npm `latest` version seen by the last successful check.
+    #[serde(default)]
+    pub latest: Option<String>,
+    /// RFC 3339 timestamp of that check.
+    pub checked_at: String,
+    /// A version the user dismissed; not offered again until it is superseded.
+    #[serde(default)]
+    pub skipped_version: Option<String>,
+}
+
+fn update_check_path() -> std::path::PathBuf {
+    chutes_home().join("update-check.json")
+}
+
+/// Read the cached update check, if any.
+pub async fn read_update_check_cache() -> Option<UpdateCheckCache> {
+    let data = fs::read(update_check_path()).await.ok()?;
+    serde_json::from_slice(&data).ok()
+}
+
+/// Whether `cache` is still within `ttl`. Future timestamps count as stale so
+/// a clock jump cannot freeze the notice forever.
+pub fn update_check_is_fresh(
+    cache: &UpdateCheckCache,
+    ttl: Duration,
+    now: time::OffsetDateTime,
+) -> bool {
+    if ttl.is_zero() {
+        return false;
+    }
+    let Ok(checked_at) = time::OffsetDateTime::parse(
+        &cache.checked_at,
+        &time::format_description::well_known::Rfc3339,
+    ) else {
+        return false;
+    };
+    checked_at <= now && now - checked_at < ttl
+}
+
+async fn write_update_check_cache_file(cache: &UpdateCheckCache) {
+    let path = update_check_path();
+    if let Some(dir) = path.parent()
+        && let Err(e) = fs::create_dir_all(dir).await
+    {
+        tracing::warn!("failed to create update-check directory: {}", e);
+        return;
+    }
+    let Ok(data) = serde_json::to_vec_pretty(cache) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if let Err(e) = fs::write(&tmp, data).await {
+        tracing::warn!("failed to write update-check cache: {}", e);
+        return;
+    }
+    if let Err(e) = fs::rename(&tmp, &path).await {
+        tracing::warn!("failed to rename update-check cache: {}", e);
+    }
+}
+
+/// A fresh cached decision, without contacting npm. `Some(None)` means the
+/// cache is fresh and there is nothing to offer.
+pub async fn cached_update_check(current: &str, ttl: Duration) -> Option<Option<String>> {
+    let cache = read_update_check_cache().await?;
+    if !update_check_is_fresh(&cache, ttl, time::OffsetDateTime::now_utc()) {
+        return None;
+    }
+    Some(offer_update(current, &cache))
+}
+
+/// The version to offer from a completed check, skipping one the user already
+/// dismissed. Pure so the skip rule is testable without touching the disk.
+pub fn offer_update(current: &str, cache: &UpdateCheckCache) -> Option<String> {
+    cache
+        .latest
+        .as_deref()
+        .and_then(|latest| newer_npm_version(current, latest))
+        .filter(|version| cache.skipped_version.as_deref() != Some(version.as_str()))
+}
+
+/// Contact npm once, persist the result, and return the version to offer.
+pub async fn check_npm_update_cached(
+    current: &str,
+    npm_registry: Option<&str>,
+) -> Result<Option<String>> {
+    let previous_skip = read_update_check_cache()
+        .await
+        .and_then(|cache| cache.skipped_version);
+    let latest = fetch_npm_latest_version(npm_registry).await?;
+    write_update_check_cache_file(&UpdateCheckCache {
+        latest: Some(latest.clone()),
+        checked_at: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default(),
+        skipped_version: previous_skip.clone(),
+    })
+    .await;
+    Ok(newer_npm_version(current, &latest)
+        .filter(|version| previous_skip.as_deref() != Some(version.as_str())))
+}
+
+/// Remember that the user dismissed `version`, preserving the cached check.
+/// Blocking: one small file write on a user click, called from the TUI effect
+/// loop.
+pub fn mark_update_skipped(version: &str) {
+    let path = update_check_path();
+    let mut cache = std::fs::read(&path)
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or(UpdateCheckCache {
+            latest: None,
+            checked_at: String::new(),
+            skipped_version: None,
+        });
+    cache.skipped_version = Some(version.to_owned());
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(data) = serde_json::to_vec_pretty(&cache) {
+        let _ = std::fs::write(&path, data);
+    }
+}
+
 /// Fetch the latest version for the given installer type and cache it. Each installer is fully independent: there is no
 /// cross-installer fallback. `"npm"`: uses `npm view` against the public registry; `"internal"`: reads the channel
 /// pointer from the public GCS bucket; `"gh-release"`: uses `gh release list` against GitHub Releases.
@@ -835,5 +967,58 @@ mod tests {
         assert_eq!(newer_npm_version("2.0.14", "2.0.13"), None);
         assert_eq!(newer_npm_version("not-a-version", "2.0.14"), None);
         assert_eq!(newer_npm_version("2.0.13", "not-a-version"), None);
+    }
+
+    fn cache(latest: Option<&str>, checked_at: &str, skipped: Option<&str>) -> UpdateCheckCache {
+        UpdateCheckCache {
+            latest: latest.map(str::to_owned),
+            checked_at: checked_at.to_owned(),
+            skipped_version: skipped.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn offer_update_skips_a_dismissed_version() {
+        let now = time::OffsetDateTime::now_utc();
+        let stamp = now
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        let dismissed = cache(Some("2.0.15"), &stamp, Some("2.0.15"));
+        assert_eq!(offer_update("2.0.13", &dismissed), None);
+        let newer = cache(Some("2.0.16"), &stamp, Some("2.0.15"));
+        assert_eq!(offer_update("2.0.13", &newer).as_deref(), Some("2.0.16"));
+        let current = cache(Some("2.0.13"), &stamp, None);
+        assert_eq!(offer_update("2.0.13", &current), None);
+    }
+
+    #[test]
+    fn update_check_cache_ttl_and_clock_rules() {
+        let now = time::OffsetDateTime::now_utc();
+        let stamp = |when: time::OffsetDateTime| {
+            cache(
+                Some("2.0.14"),
+                &when
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap(),
+                None,
+            )
+        };
+        let ttl = Duration::from_secs(24 * 60 * 60);
+        assert!(update_check_is_fresh(&stamp(now), ttl, now));
+        assert!(!update_check_is_fresh(
+            &stamp(now - Duration::from_secs(25 * 60 * 60)),
+            ttl,
+            now
+        ));
+        assert!(
+            !update_check_is_fresh(&stamp(now + Duration::from_secs(60)), ttl, now),
+            "a future timestamp must count as stale"
+        );
+        assert!(!update_check_is_fresh(&stamp(now), Duration::ZERO, now));
+        assert!(!update_check_is_fresh(
+            &cache(Some("2.0.14"), "not-rfc3339", None),
+            ttl,
+            now
+        ));
     }
 }

@@ -6,6 +6,28 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The update notice now fits every install: npm installs run the npm install,
+  WinGet installs print the WinGet upgrade command, and other installs print
+  download guidance instead of running npm blindly.
+- The startup npm check runs at most once a day and caches its result, so
+  relaunches and screen-mode re-execs do not contact the registry again.
+  Dismissing a version skips that version until a newer one appears, and the
+  notice is also committed to scrollback in minimal mode and resumed sessions.
+- The notice shows its `ctrl+u` shortcut, keeps a keyboard hint on narrow
+  terminals, and no longer displaces the privacy banner.
+- `update --help` no longer describes the retired release channel or offers
+  inert channel flags; `agent --reauthenticate` parses again; the legacy OAuth
+  flags are hidden from `login`; the `--leader-socket` help text is a complete
+  sentence; `version --json` and `inspect` omit an unknown channel; session
+  summaries are truncated with an ellipsis.
+- `--output-format streaming-json` emits each distinct `available_commands`
+  catalog once instead of repeating it for every session-start trigger.
+- Removed a stale micro-benchmark scenario that measured project-instruction
+  deduplication the product does not perform, and moved its media fixture off
+  the removed video category.
+
 ## [2.0.13] - 2026-12-20
 
 ### Added

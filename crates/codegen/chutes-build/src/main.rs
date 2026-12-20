@@ -2278,7 +2278,7 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 if json {
                     let payload = serde_json::json!({
                         "currentVersion": env!("VERSION_WITH_COMMIT"),
-                        "channel": chutes_update::channel_name().unwrap_or("unknown"),
+                        "channel": chutes_update::channel_name(),
                     });
                     println!("{}", serde_json::to_string(&payload)?);
                 } else {
@@ -2599,22 +2599,36 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
         chutes_pager::app::run(args, bg_update_rx).await?
     {
         chutes_sandbox::flush();
-        eprintln!("\nUpdating Chutes Build to v{version}...");
-        match auto_update::run_install_script(
-            "npm",
-            Some(&version),
-            &update_config,
-            auto_update::CliUpdateTrigger::UserCommand,
-        )
-        .await
-        {
-            Ok(()) => eprintln!("Update installed. Run `chutes-build` to start."),
-            Err(e) => eprintln!("{e:#}"),
-        }
+        finish_update_and_exit(&version, &update_config).await;
         return Ok(());
     }
     chutes_sandbox::flush();
     Ok(())
+}
+
+/// Install the version the user accepted in the update notice, or explain how
+/// this install is updated when another installer owns the files.
+async fn finish_update_and_exit(version: &str, update_config: &UpdateConfig) {
+    use chutes_update::auto_update::{UserUpdateAction, user_update_action};
+    let installer = chutes_update::auto_update::get_installer().await;
+    match user_update_action(installer, version) {
+        UserUpdateAction::NpmInstall => {
+            eprintln!("\nUpdating Chutes Build to v{version} with npm...");
+            match chutes_update::auto_update::install_npm_for_user(
+                version,
+                update_config.npm_registry.as_deref(),
+            ) {
+                Ok(()) => eprintln!("Update installed. Run `chutes-build` to start."),
+                Err(e) => {
+                    eprintln!("{e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        UserUpdateAction::WingetUpgradeHint(hint) | UserUpdateAction::ManualHint(hint) => {
+            eprintln!("\n{hint}");
+        }
+    }
 }
 /// Start a best-effort npm update check for the TUI when automatic checks are
 /// enabled. The check is a single anonymous GET to the registry's `latest`
@@ -2635,10 +2649,19 @@ async fn spawn_update_check(
     {
         return None;
     }
+    let current = chutes_update::version::get_installed_chutes_version();
+    let ttl = update_check_ttl();
+    if let Some(cached) = chutes_update::version::cached_update_check(&current, ttl).await {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = tx.send(cached);
+        return Some(rx);
+    }
     let npm_registry = update_config.npm_registry.clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
-        match chutes_update::version::fetch_npm_update(npm_registry.as_deref()).await {
+        match chutes_update::version::check_npm_update_cached(&current, npm_registry.as_deref())
+            .await
+        {
             Ok(update) => {
                 let _ = tx.send(update);
             }
@@ -2646,6 +2669,16 @@ async fn spawn_update_check(
         }
     });
     Some(rx)
+}
+
+/// How long a completed startup check is reused before npm is contacted again.
+/// Defaults to one day; the environment override exists for tests.
+fn update_check_ttl() -> std::time::Duration {
+    std::env::var("CHUTES_BUILD_UPDATE_CHECK_TTL_SECS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .map(std::time::Duration::from_secs)
+        .unwrap_or(chutes_update::version::DEFAULT_UPDATE_CHECK_TTL)
 }
 /// Build an [`UpdateConfig`] from the current environment and config files.
 fn build_update_config() -> UpdateConfig {
@@ -2698,9 +2731,9 @@ fn resolve_update_trigger(flag: Option<&str>, auto: bool) -> auto_update::CliUpd
     }
 }
 /// `update --check` against the npm registry, the channel this fork actually ships on.
-async fn print_npm_update_status(json: bool) -> Result<()> {
+async fn print_npm_update_status(json: bool, npm_registry: Option<&str>) -> Result<()> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let latest = chutes_update::version::fetch_npm_latest_version(None).await?;
+    let latest = chutes_update::version::fetch_npm_latest_version(npm_registry).await?;
     let update_available = match (
         semver::Version::parse(&current),
         semver::Version::parse(&latest),
@@ -2750,7 +2783,7 @@ async fn run_update_command(
         if version.is_some() {
             anyhow::bail!("--version cannot be used with --check");
         }
-        return print_npm_update_status(json).await;
+        return print_npm_update_status(json, base_update_config.npm_registry.as_deref()).await;
     }
     if std::env::var_os("CHUTES_BUILD_LEGACY_SELF_UPDATE").is_none() {
         println!(

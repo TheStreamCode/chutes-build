@@ -113,10 +113,11 @@ read at session start; changing it mid-session requires a new session.
 - A skill appears missing: bundled skills are materialized under
   `~/.chutes-build/bundled/skills` at startup; user and repository skills shadow
   them. List skills through the `skill` tool description.
-- The interactive TUI checks npm at startup unless `[cli].auto_update = false`
-  and shows a dismissible update notice with an **Update now** action that runs
-  `npm install -g chutes-build@latest` after exit. `update --check` is the
-  manual check; self-install beyond that action is disabled.
+- The interactive TUI checks npm at most once a day unless
+  `[cli].auto_update = false` and shows a dismissible update notice with an
+  **Update now** action (or `Ctrl+U`) that updates through the installer owning
+  the copy after exit: npm for npm installs, WinGet guidance for WinGet.
+  `update --check` is the manual check; nothing installs without that action.
 - Long output or context pressure: read ranges instead of whole files, grep
   before reading, summarize tool results, and let the harness compact the
   conversation. Do not re-derive facts already established.

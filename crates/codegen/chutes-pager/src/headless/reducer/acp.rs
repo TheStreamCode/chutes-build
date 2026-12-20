@@ -114,7 +114,13 @@ struct AcpEndLine<'a> {
 }
 
 /// `streaming-json`: native ACP session updates, one object per line.
-pub(crate) struct AcpReducer;
+#[derive(Default)]
+pub(crate) struct AcpReducer {
+    /// The last advertised (tools, commands) pair. The shell re-advertises the
+    /// same catalog from several session triggers, and a consumer should see
+    /// each distinct catalog once.
+    last_available_commands: Option<(Vec<String>, Vec<String>)>,
+}
 
 impl Reducer for AcpReducer {
     fn reduce(&mut self, event: StreamEvent) -> Vec<Value> {
@@ -143,7 +149,14 @@ impl Reducer for AcpReducer {
                 tools,
                 commands,
                 skills: _,
-            } => AcpLine::AvailableCommands { tools, commands },
+            } => {
+                if self.last_available_commands.as_ref() == Some(&(tools.clone(), commands.clone()))
+                {
+                    return vec![];
+                }
+                self.last_available_commands = Some((tools.clone(), commands.clone()));
+                AcpLine::AvailableCommands { tools, commands }
+            }
             StreamEvent::Lifecycle(l) => return vec![to_line(&acp_lifecycle_line(l))],
             // Only the Messages reducer consumes these, for its `--include-partial-messages` framing
             StreamEvent::ResponseStarted { .. } | StreamEvent::ReasoningCompleted { .. } => {

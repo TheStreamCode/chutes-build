@@ -1516,11 +1516,12 @@ fn render_harness_compatibility(report: &ExternalCompatReport) -> String {
 fn print_human(r: &InspectReport, out: &mut impl Write) -> std::io::Result<()> {
     writeln!(out)?;
     writeln!(out, "  Environment")?;
-    writeln!(
-        out,
-        "  {TREE} Version: {} [{}]",
-        r.chutes_version, r.channel
-    )?;
+    let channel = r.channel.trim();
+    if channel.is_empty() || channel == "unknown" {
+        writeln!(out, "  {TREE} Version: {}", r.chutes_version)?;
+    } else {
+        writeln!(out, "  {TREE} Version: {} [{}]", r.chutes_version, channel)?;
+    }
     writeln!(out, "  {TREE} CWD: {}", r.cwd)?;
     if let Some(ref root) = r.project_root {
         writeln!(out, "  {TREE} Git root: {}", root)?;

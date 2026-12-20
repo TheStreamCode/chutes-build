@@ -184,9 +184,10 @@ Finish with the behavioural checks the gate cannot do: `--version`, `--help`,
   relay login is disabled by pointing its scope at a key no server can mint,
   rather than by deleting the code path.
 - The changelog fetch points at a closed loopback port: the caller stays so
-  merges stay clean, and the request fails locally and instantly. The `update`
-  command is the deliberate exception — it reads the Chutes release channel only
-  when the user runs it, while automatic update checks stay compiled out.
+  merges stay clean, and the request fails locally and instantly. Update checks
+  are a separate, documented exception: the TUI reads npm's public `latest`
+  metadata at most once a day (anonymous, opt-out) and `chutes-build update`
+  reads it on request; nothing is installed without explicit user action.
 - `CodingDataSharingLock::ProductPolicy` and the privacy banner's floor: the
   coding-data row is locked with a reason instead of removed, and the banner
   never renders. The extension behind them already refuses the call — this is so
@@ -1671,8 +1672,9 @@ the fork Chutes-only by default:
   discard any port/path override. Probe-verified: chat completions answer
   on the inference host (429 unauthenticated), `/v1/models` 404s on the
   gateway, so each default points at the host that actually serves it.
-- Automatic self-update is compiled out (`AUTOMATIC_SELF_UPDATE` is hard-off), so
-  only an explicit `chutes-build update` reaches the release channel; external
+- Automatic self-install is compiled out (`AUTOMATIC_SELF_UPDATE` is hard-off):
+  the TUI may show an update notice, but only an explicit user action or the
+  explicit `chutes-build update` command installs anything. External
   OpenTelemetry export is deadened (`init` no-op, `is_active` false) while local
   collectors keep working.
 - Wire headers are `x-chutes-build-*`; xAI headers are sent only to

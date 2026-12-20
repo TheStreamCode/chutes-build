@@ -6,13 +6,13 @@ The low-risk foundation is implemented:
 
 - generated media now returns a compact model receipt while the complete typed
   metadata remains available to ACP and the TUI;
-- identical project-instruction bodies are emitted once, keeping the deepest
-  occurrence so precedence is unchanged;
+- project instructions keep verbatim delivery: exact-body compression was
+  evaluated and rejected because instruction fidelity outranks the token
+  saving, and the prompt-contract tests pin full content;
 - prompt rendering records local numeric character/token estimates; existing
   per-turn signals already record provider input/cache/output tokens and TTFT.
-- a deterministic local micro-benchmark compares exact-body project-instruction
-  deduplication and compact typed-media receipts against their legacy forms,
-  including explicit content-preservation invariants.
+- a deterministic local micro-benchmark compares the compact typed-media receipt
+  against its legacy form, including an explicit content-preservation invariant.
 - repeated identical tool-call signatures now receive one corrective reminder
   and terminate at a bounded threshold; repeated `true` no-ops stop earlier.
 

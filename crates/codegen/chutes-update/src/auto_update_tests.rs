@@ -2505,3 +2505,45 @@ fn npm_entry_is_recognized_by_the_binary_location() {
     assert!(super::is_under_node_modules(&resolved));
     assert!(!super::is_under_node_modules(&root.join("home/bin/grok")));
 }
+
+#[test]
+fn user_update_action_routes_each_installer() {
+    assert_eq!(
+        user_update_action(Some("npm"), "2.0.14"),
+        UserUpdateAction::NpmInstall
+    );
+    match user_update_action(Some(WINGET), "2.0.14") {
+        UserUpdateAction::WingetUpgradeHint(hint) => {
+            assert!(hint.contains("winget upgrade"), "{hint}");
+            assert!(hint.contains("xAI.ChutesBuild"), "{hint}");
+        }
+        other => panic!("expected a WinGet hint, got {other:?}"),
+    }
+    match user_update_action(Some("gh-release"), "2.0.14") {
+        UserUpdateAction::ManualHint(hint) => {
+            assert!(hint.contains("releases/tag/v2.0.14"), "{hint}");
+            assert!(
+                !hint.contains("npm install"),
+                "a gh-release install must not be told to use npm: {hint}"
+            );
+        }
+        other => panic!("expected a manual hint, got {other:?}"),
+    }
+    match user_update_action(None, "2.0.14") {
+        UserUpdateAction::ManualHint(hint) => {
+            assert!(
+                hint.contains("npm install -g chutes-build@2.0.14"),
+                "{hint}"
+            );
+        }
+        other => panic!("expected a manual hint, got {other:?}"),
+    }
+}
+
+#[test]
+fn release_url_points_at_the_version_tag() {
+    assert_eq!(
+        release_url("2.0.14"),
+        "https://github.com/TheStreamCode/chutes-build/releases/tag/v2.0.14"
+    );
+}
