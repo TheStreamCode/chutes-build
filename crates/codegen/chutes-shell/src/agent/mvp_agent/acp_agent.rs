@@ -662,18 +662,17 @@ impl acp::Agent for MvpAgent {
                 return Err(acp::Error::auth_required().data(msg));
             }
         }
-        if auth_method::AuthMethodKind::from_id(&arguments.method_id).is_session_based() {
-            if let Some(refusal) = chutes_config::Distribution::current()
+        if auth_method::AuthMethodKind::from_id(&arguments.method_id).is_session_based()
+            && let Some(refusal) = chutes_config::Distribution::current()
                 .refusal(chutes_config::Capability::AccountLogin)
-            {
-                emit_login_span(
-                    false,
-                    arguments.method_id.0.as_ref(),
-                    None,
-                    Some("account_login_withheld"),
-                );
-                return Err(acp::Error::auth_required().data(refusal));
-            }
+        {
+            emit_login_span(
+                false,
+                arguments.method_id.0.as_ref(),
+                None,
+                Some("account_login_withheld"),
+            );
+            return Err(acp::Error::auth_required().data(refusal));
         }
         match arguments.method_id.0.as_ref() {
             auth_method::CHUTES_API_KEY_METHOD_ID => {

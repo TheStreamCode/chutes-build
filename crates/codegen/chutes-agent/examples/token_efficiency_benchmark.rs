@@ -70,16 +70,19 @@ fn main() {
             file_name: "AGENTS.md".into(),
             file_path: "C:/repo/AGENTS.md".into(),
             content: shared_instructions.into(),
+            source: chutes_agent::prompt::agents_md::InstructionSource::Project,
         },
         AgentConfigFile {
             file_name: "rules.md".into(),
             file_path: "C:/repo/.chutes-build/rules/rules.md".into(),
             content: "---\ndescription: shared rules\n---\nUse narrow, reversible edits.".into(),
+            source: chutes_agent::prompt::agents_md::InstructionSource::Configured,
         },
         AgentConfigFile {
             file_name: "AGENTS.md".into(),
             file_path: "C:/repo/crates/app/AGENTS.md".into(),
             content: shared_instructions.into(),
+            source: chutes_agent::prompt::agents_md::InstructionSource::Project,
         },
     ];
     let legacy_agents = legacy_agents_render(&configs);
