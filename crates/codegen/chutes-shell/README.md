@@ -4,7 +4,7 @@ A terminal-based AI coding assistant and agentic harness.
 
 Use it interactively as a TUI, or integrate it into your own apps via headless mode and the Agent Client Protocol (ACP).
 
-> **Fork note — Chutes Build 2.0.0.** This crate README is retained from the upstream tree this fork came from and is kept for engineering context. It still documents browser login, OIDC/SSO, device-code, `auth_provider_command`, `auth.json` session storage and automatic update checks — **none of which this build ships**. The Chutes API key (`CHUTES_API_KEY`, or the saved `~/.chutes-build/api_key`) is the only credential; there is no login store; automatic update checks are compiled out and only an explicit `chutes-build update` reaches the release channel. Per-model `[auth_provider.<name>]` helpers for BYOK tokens are supported and documented in the user guide. Where this file disagrees with `docs/product-spec.md`, the spec wins.
+> **Fork note — Chutes Build 2.0.0.** This crate README is retained from the upstream tree this fork came from and is kept for engineering context. It still documents browser login, OIDC/SSO, device-code, `auth_provider_command`, `auth.json` session storage and automatic update checks — **none of which this build ships**. The Chutes API key (`CHUTES_API_KEY`, or the saved `~/.chutes-build/api_key`) is the only credential; there is no login store; automatic update checks are compiled out and only an explicit `chutes-build update` reaches the release channel. Per-model `[auth_provider.<name>]` helpers for BYOK tokens are supported and documented in the user guide. Where this file disagrees with the product documentation in `README.md` and `PRIVACY.md`, the product documentation wins.
 
 ## Quick Start
 
@@ -101,8 +101,7 @@ The API key takes precedence over browser credentials.
 ### OIDC (Customer SSO)
 
 > **Not shipped in Chutes Build.** This build has no OIDC/SSO; the section is
-> retained upstream documentation. See the fork note at the top and
-> `docs/product-spec.md` §2.
+> retained upstream documentation. See the fork note at the top.
 
 Authenticate developers via your own Identity Provider (Okta, Azure AD, Auth0) instead of `accounts.chutes.ai`.
 

@@ -36,8 +36,8 @@ the maintainer are closed without review.
   third-party notices are not rewritten by hand.
 - Generated or inherited files (`Cargo.lock`, the root `Cargo.toml`, `SOURCE_REV`) are regenerated
   through their owning process, never edited directly.
-- Do not merge `upstream/main`; port upstream changes by hand as described in
-  [`docs/upstream-sync.md`](docs/upstream-sync.md).
+- Do not merge `upstream/main`; upstream synchronization is frozen at 2.0.0 and
+  any upstream change is ported by hand when needed.
 
 ## Security reports
 

@@ -5,10 +5,10 @@ contributors working on Chutes Build.
 
 ## Product invariants
 
-The binding product contract is `docs/product-spec.md` — identity, API-key-only
-authentication, privacy boundaries, ecosystem behavior, and the change
-protocol. When retained upstream code disagrees with the spec, gate the code,
-never the spec.
+The product contract covers identity, API-key-only authentication, privacy
+boundaries, and ecosystem behavior, documented in `README.md`, `PRIVACY.md`, and
+`docs/ARCHITECTURE.md`. When retained upstream code disagrees with those
+documents, gate the code, never the documents.
 
 - Chutes Build is a privacy-first, Chutes-native fork of `xai-org/grok-build`.
 - Preserve Chutes model discovery, routing, credentials, usage, media, OCR,
@@ -66,8 +66,6 @@ keep them stable.
   three. The social preview is a separate CSS design in
   `assets/chutes/social-preview.html`, rendered by `python scripts/social_preview.py`;
   uploading it stays manual.
-- `docs/ascii-logo-concepts.html` and `docs/chutes-build-promo.html` are design
-  sources, not runtime dependencies.
 - The root `Cargo.toml`, `Cargo.lock`, `THIRD-PARTY-NOTICES`, and `SOURCE_REV`
   are generated or inherited. Regenerate them through their owning process
   rather than hand-editing.
@@ -83,8 +81,8 @@ keep them stable.
 - **Never `git add -A`.** Stage deliberately and read the diff. Running the suite
   leaves stray files behind, and a test that shells out to `env` writes the whole
   environment somewhere — on Windows that turned out to be the crate root, and
-  `git add -A` put two live API keys into seven commits. See the leak record in
-  `docs/upstream-sync.md`.
+  `git add -A` put two live API keys into seven commits. That incident is why
+  history scanning stays mandatory.
 - When adding a tool, a guide chapter, or anything else the product exposes, check
   that something *lists* it, not just that it compiles. `chutes-agent::config`
   lists tools, `chutes-pager::docs::USER_GUIDE` lists guide chapters. A unit test
@@ -117,9 +115,9 @@ produces are public. Treat every commit as immediately world-readable:
 > local wire and the identifiers, so an upstream diff no longer applies
 > mechanically and porting would reintroduce the identity the rebrand removed.
 > Do not port, merge, or advance `.github/upstream.json`. The procedure below is
-> kept as history; reopening it is a spec change recorded in
-> `docs/upstream-sync.md`. `scripts/port_assist.py` has been removed, and
-> `scripts/rebrand.py`'s old re-apply mode is retired with it.
+> kept as history; reopening it is a deliberate policy change.
+> `scripts/port_assist.py` has been removed, and `scripts/rebrand.py`'s old
+> re-apply mode is retired with it.
 
 **Never merge `upstream/main`.** The 1.0.0 re-base did, and taking upstream's side
 wholesale is what silently replaced the Chutes wordmark with Grok's, put
@@ -128,7 +126,7 @@ rejects, and left every model claiming a context window it does not have. Each
 compiled, passed the gate, and shipped.
 
 Port by hand instead, one area per commit, so any piece can be reverted alone. The
-full procedure is in `docs/upstream-sync.md`; the short version (historical):
+short historical procedure:
 
 - Start with `python scripts/port_assist.py --base <baseline>` (historical: the
   script has been removed). It sorts the
@@ -174,8 +172,8 @@ full procedure is in `docs/upstream-sync.md`; the short version (historical):
   any of that. Also exercise anything whose only failure mode is at runtime: a
   rebranded hostname compiles whatever the backend actually serves.
 - Preserve Chutes identity, privacy boundaries, terminal behavior, and public API
-  contracts. Record decisions in `docs/upstream-sync.md` and user-visible changes
-  in `CHANGELOG.md`.
+  contracts. Record decisions in the pull request description and user-visible
+  changes in `CHANGELOG.md`.
 - `.github/upstream.json` is frozen with the rest of upstream sync: do not advance
   it.
 
@@ -197,8 +195,8 @@ full procedure is in `docs/upstream-sync.md`; the short version (historical):
 - Update `docs/slash-commands.md` for public slash-command changes.
 - When an embedded `/docs` guide has a matching topic, update it together with
   the public document.
-- Document privacy, credential, endpoint, or network changes in `PRIVACY.md`,
-  `SECURITY.md`, or `docs/security-review.md` as appropriate.
+- Document privacy, credential, endpoint, or network changes in `PRIVACY.md` or
+  `SECURITY.md` as appropriate.
 
 ## Verification
 
@@ -236,8 +234,8 @@ It is not in CI because the set it compares is not fixed. Of 53
 `chutes-workspace` failures recorded on a local Windows machine, 17 pass on the
 Windows runner and 2 others fail; a `daemonize` test failed on Linux in one run
 and not in the run 90 minutes earlier, same commit. A per-test gate needs a
-stable set, and making these suites deterministic is the real work — see
-`docs/upstream-sync.md`. Do not re-add the CI step before that is done; it was
+stable set, and making these suites deterministic is the real work. Do not
+re-add the CI step before that is done; it was
 tried, and it produced red builds that said nothing about the commits.
 
 The full `chutes-tools --lib` suite also never completes on the Windows
