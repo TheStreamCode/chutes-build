@@ -140,16 +140,17 @@ impl HunkTrackerActor {
             // `:(top)` anchors each pathspec to the repo root — without it gix prepends a process-cwd-derived prefix
             // (`Repository::prefix`), which is unrelated to this actor's working_dir. `literal` stops path bytes from being
             // interpreted as globs. Separators must be `/` for gix paths.
+            // If any scoped path cannot be encoded, fall back to an empty pathspec
+            // list (full status) instead of silently omitting a dirty file.
             let pathspecs: Vec<BString> = scope
-                .map(|rels| {
+                .and_then(|rels| {
                     rels.iter()
                         .map(|rel| {
-                            let repo_rel = gix::path::to_unix_separators_on_windows(
-                                gix::path::into_bstr(prefix.join(rel)),
-                            );
+                            let bytes = gix::path::into_bstr(prefix.join(rel)).ok()?;
+                            let repo_rel = gix::path::to_unix_separators_on_windows(bytes);
                             let mut spec = BString::from(":(top,literal)");
                             spec.extend_from_slice(&repo_rel);
-                            spec
+                            Some(spec)
                         })
                         .collect()
                 })

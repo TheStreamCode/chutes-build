@@ -39,7 +39,7 @@ dashmap = { workspace = true }
 dunce = { workspace = true }
 chutes-dirs = { workspace = true }
 gix = { workspace = true, features = ["status", "parallel"] }
-gix-status = { version = "0.30.0" }
+gix-status = { version = "0.37.0" }
 globset = { workspace = true }
 ignore = { workspace = true }
 libc = { workspace = true }
