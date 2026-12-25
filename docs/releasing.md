@@ -70,7 +70,7 @@ just the diff. This is not a formality: two live API keys reached seven commits 
 the re-base branch, from a test that shelled out to `env` and a `git add -A` that
 swept up the result. The history was purged before anything was pushed; a scan of
 the diff alone would not have found them, because by then they were in earlier
-commits. See the leak record in `docs/upstream-sync.md`.
+commits. That incident is why both scans are mandatory.
 
 The root launcher archive must contain `README.md`, `CHANGELOG.md`,
 `SECURITY.md`, `PRIVACY.md`, `LICENSE`, `NOTICE`, and `npm/bin/`. It must not
