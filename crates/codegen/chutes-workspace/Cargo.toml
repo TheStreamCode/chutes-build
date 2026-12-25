@@ -15,7 +15,7 @@ async-trait = { workspace = true }
 futures = { workspace = true }
 fs2 = { workspace = true }
 parking_lot = { workspace = true }
-git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
 ignore = { workspace = true }
 regex = { workspace = true }
 rand = { workspace = true }
@@ -63,7 +63,7 @@ base64 = { workspace = true }
 infer = { workspace = true }
 sha2 = { workspace = true, features = ["force-soft"] }
 bstr = "1.12.1"
-hashbrown = "0.16.1"
+hashbrown = "0.17.1"
 nohash-hasher = "0.2.0"
 rustc-hash = "2.1.1"
 # Backs `file_system`'s fuzzy path picker (matcher + background daemon).

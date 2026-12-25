@@ -35,13 +35,13 @@ num_cpus = { workspace = true }
 # Directory walking with gitignore support
 ignore = { workspace = true }
 # Git repository access
-git2 = { version = "0.20", default-features = false }
+git2 = { version = "0.22", default-features = false }
 # Fast allocators for multi-threaded workloads
 mimalloc = "0.1"
 # Fast hash for better HashMap performance
 ahash = { version = "0.8", features = ["serde"] }
 # Additional hash utilities for StringInterner
-hashbrown = "0.15"
+hashbrown = "0.17"
 nohash-hasher = "0.2"
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }

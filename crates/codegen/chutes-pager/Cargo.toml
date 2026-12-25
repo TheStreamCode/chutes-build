@@ -155,7 +155,7 @@ shellexpand = "3.1"
 
 # libgit2 for the startup git-info populator (no fork/exec, runs once on launch
 # in spawn_blocking; the render path never touches git directly).
-git2 = { version = "0.20", default-features = false, features = [
+git2 = { version = "0.22", default-features = false, features = [
     "vendored-libgit2",
 ] }
 urlencoding = { workspace = true }
@@ -186,7 +186,7 @@ core-foundation = { workspace = true }
 # events so only the relaunched child handles them. Version matches the other
 # in-repo consumers (chutes-crash-handler, chutes-system-power).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
