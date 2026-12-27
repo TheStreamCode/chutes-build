@@ -70,7 +70,7 @@ chutes-computer-hub-sdk = { workspace = true }
 
 futures = { workspace = true }
 similar = { workspace = true }
-strum = { version = "0.26", features = ["derive"] }
+strum = { version = "0.28", features = ["derive"] }
 strip-ansi-escapes = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = [
