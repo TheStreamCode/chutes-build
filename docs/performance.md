@@ -57,8 +57,7 @@ conditions.
 
 Capability-scoped disclosure now covers the optional built-ins while keeping
 the full registry and its permissions intact. Workflow, task and monitor stay
-exposed because prompt and reminder text names them directly. The remaining
-token-efficiency workstreams are tracked in `docs/token-efficiency-plan.md`.
+exposed because prompt and reminder text names them directly.
 
 ## Reading the result
 

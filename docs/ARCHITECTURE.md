@@ -173,7 +173,7 @@ checkpoint files.
 This is a fork, not a rewrite: most of the runtime is upstream `grok-build`
 infrastructure, unmodified or lightly adapted. Since 2.0.0 the whole runtime
 carries `chutes-*` names — the total rebrand renamed every crate and module
-(upstream synchronization is now frozen; see `docs/upstream-sync.md`), so this
+(upstream synchronization is now frozen), so this
 section documents the *intended* ownership boundary instead: which layer a
 change belongs to, not which names are inherited. It's a map of intent, not a
 strict enforcement boundary; treat crate placement as one useful signal among

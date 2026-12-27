@@ -197,5 +197,5 @@ updates remain disabled regardless of inherited configuration values.
 - [Getting started](getting-started.md)
 - [Model reasoning compatibility](model-reasoning-compatibility.md)
 - [Privacy](../PRIVACY.md)
-- [Security review](security-review.md)
+- [Security policy](../SECURITY.md)
 - [CLI reference](cli-reference.md)

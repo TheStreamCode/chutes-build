@@ -1,5 +1,5 @@
 {
-  "comment": "Allowlist for scripts/rebrand.py, the executable form of docs/product-spec.md §1.4/§1.5. Every entry names the reason it is allowed. Adding one is a policy decision: prefer fixing the token unless it is history/attribution, local data written by releases up to 1.7.2, an on-disk contract with something outside this repo, or an inbound value we match and never emit.",
+  "comment": "Allowlist for scripts/rebrand.py. Every entry names the reason it is allowed. Adding one is a policy decision: prefer fixing the token unless it is history/attribution, local data written by releases up to 1.7.2, an on-disk contract with something outside this repo, or an inbound value we match and never emit.",
   "files": {
     "CHANGELOG.md": "history: past releases describe what shipped, including the upstream headers and wordmarks of their time",
     "NOTICE": "attribution: Apache-2.0 upstream notice",
@@ -8,9 +8,7 @@
     "AGENTS.md": "maintainer instructions: documents the frozen upstream procedure",
     "SECURITY.md": "security policy: references upstream reporting/attribution",
     "CONTRIBUTING.md": "contributing guide: references upstream history/attribution",
-    "docs/upstream-sync.md": "history: records the upstream port model now frozen",
-    "docs/product-spec.md": "policy: §1.5 names the retained spellings it allows",
-    "docs/code-review-2026-08-01.md": "historical review record",
+    "TRADEMARKS.md": "attribution: names the upstream project and xAI marks",
     "docs/releasing.md": "release history: records past branding faults",
     "crates/codegen/chutes-shell/CHANGELOG.md": "history: bundled upstream release notes for this crate",
     ".github/upstream.json": "upstream watcher coordinates (frozen, manual dispatch only)",
