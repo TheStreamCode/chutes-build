@@ -1,4 +1,4 @@
-//! Canonical slash-command wording (`/loop`, `/imagine`, `/goal`),
+//! Canonical slash-command wording (`/loop`, `/imagine`, `/imagine-video`, `/goal`),
 //! shared by every front-end (Chutes Build shell/pager and other hosts) so
 //! expansions cannot drift.
 
@@ -65,12 +65,23 @@ pub fn loop_schedule_instruction(args: &str) -> String {
 /// Advertised name of the /imagine command.
 pub const IMAGINE_COMMAND_NAME: &str = "imagine";
 
+/// Advertised name of the /imagine-video command.
+pub const IMAGINE_VIDEO_COMMAND_NAME: &str = "imagine-video";
+
 /// Usage hint shown by `/imagine` when the model needs an explicit reminder.
 pub fn imagine_usage_message() -> &'static str {
     "Usage: /imagine [model] <description>\n\
      `/imagine <description>` generates with an available catalog model.\n\
      `/imagine <model> <description>` picks a specific model.\n\
      `/imagine` alone lists the image models that are available right now."
+}
+
+/// Usage hint shown by `/imagine-video` when the model needs an explicit reminder.
+pub fn imagine_video_usage_message() -> &'static str {
+    "Usage: /imagine-video [model] <description>\n\
+     `/imagine-video <description>` generates with an available catalog model.\n\
+     `/imagine-video <model> <description>` picks a specific model.\n\
+     `/imagine-video` alone lists the video models that are available right now."
 }
 
 /// The model selection part of a media slash command.
@@ -80,7 +91,7 @@ struct MediaRequest {
     prompt: Option<String>,
 }
 
-/// Parse `/imagine` arguments.
+/// Parse `/imagine` / `/imagine-video` arguments.
 ///
 /// Accepted forms:
 /// - empty: the caller lists the live catalog instead of generating;
@@ -88,7 +99,8 @@ struct MediaRequest {
 ///   guessed or hardcoded);
 /// - `<model> <prompt>`: a model id/slug followed by the prompt, as long as the
 ///   first token looks like an id (`vendor-model-name`, two hyphens or more,
-///   `vendor/name`, or a UUID) — otherwise the whole text stays the prompt;
+///   `vendor/name`, a versioned short name like `wan3.0`, or a UUID) —
+///   otherwise the whole text stays the prompt;
 /// - `--model <model> <prompt>` / `model=<model> <prompt>`: unambiguous forms.
 fn parse_media_request(args: &str) -> MediaRequest {
     let args = args.trim();
@@ -141,7 +153,8 @@ fn parse_media_request(args: &str) -> MediaRequest {
     }
 }
 
-/// A media model id looks like a catalog slug, a vendor-scoped name, or a chute id.
+/// A media model id looks like a catalog slug, a vendor-scoped name, a
+/// versioned short name (`wan3.0`, `ltx-2.5`), or a chute id.
 fn looks_like_media_model_id(token: &str) -> bool {
     let token = token.trim_matches(|c: char| c == '"' || c == '\'');
     if token.is_empty() {
@@ -152,6 +165,15 @@ fn looks_like_media_model_id(token: &str) -> bool {
     let uuid = token.len() == 36 && token.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
     let vendor_scoped = token.contains('/');
     let explicit_id = token.contains("--");
+    let short_versioned = token
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic())
+        && token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        && token.chars().any(|c| c.is_ascii_digit())
+        && (token.contains('.') || token.contains('-'));
     (hyphen_segments >= 3
         && token
             .chars()
@@ -159,22 +181,31 @@ fn looks_like_media_model_id(token: &str) -> bool {
         || uuid
         || vendor_scoped
         || explicit_id
+        || short_versioned
 }
 
-fn imagine_model_list_instruction() -> String {
-    "If list_media_models is not in your tool list, call search_tool with query \"media\" first; it becomes available on the next step.\n\n\
-     Call list_media_models with kind \"image\" and limit 20, then present the available image models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no image model is currently available and that image generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/imagine <description>` lets the tool pick an available model automatically, `/imagine <model> <description>` chooses one of the listed models, and `/imagine --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one.".to_owned()
+fn imagine_model_list_instruction(kind: &str) -> String {
+    let command = if kind == "image" {
+        IMAGINE_COMMAND_NAME
+    } else {
+        IMAGINE_VIDEO_COMMAND_NAME
+    };
+    format!(
+        "If list_media_models is not in your tool list, call search_tool with query \"media\" first; it becomes available on the next step.\n\n\
+         Call list_media_models with kind \"{kind}\" and limit 20, then present the available {kind} models as a compact list: slug (or name), id, and a one-line reason to pick it. Do not generate anything yet. If the tool result has count 0, tell the user clearly that no {kind} model is currently available and that {kind} generation cannot be performed right now; do not invent a model or claim that generation succeeded. Close with the three forms the user can run: `/{command} <description>` lets the tool pick an available model automatically, `/{command} <model> <description>` chooses one of the listed models, and `/{command} --model <model> <description>` is the unambiguous form. Only list models that appear in the tool result; never invent one."
+    )
 }
 
-fn image_model_clause(model: &Option<String>) -> String {
+fn media_model_clause(kind: &str, model: &Option<String>) -> String {
     match model {
         Some(model) => format!(
             "Pass model \"{model}\" as `model`; if that model is gone, generate_media substitutes an \
-             available image model automatically. "
+             available {kind} model automatically. "
         ),
-        None => "Omit `model`: generate_media picks a currently available image model from the \
-                 live Chutes catalog, so do not guess or hardcode a model name. "
-            .to_owned(),
+        None => format!(
+            "Omit `model`: generate_media picks a currently available {kind} model from the \
+             live Chutes catalog, so do not guess or hardcode a model name. "
+        ),
     }
 }
 
@@ -184,7 +215,7 @@ fn image_model_clause(model: &Option<String>) -> String {
 pub fn imagine_instruction(args: &str) -> String {
     let request = parse_media_request(args);
     let Some(prompt) = request.prompt else {
-        return imagine_model_list_instruction();
+        return imagine_model_list_instruction("image");
     };
     format!(
         "If generate_media or list_media_models is not in your tool list, call search_tool with query \"media\" first; they become available on the next step.\n\n\
@@ -194,7 +225,27 @@ pub fn imagine_instruction(args: &str) -> String {
          Report generate_media's final error verbatim instead of retrying blindly. \
          After the tool completes, briefly acknowledge and mention where the image was saved.\n\n\
          Prompt: {prompt}",
-        model_clause = image_model_clause(&request.model),
+        model_clause = media_model_clause("image", &request.model),
+    )
+}
+
+/// Build the model instruction that `/imagine-video` expands into for its arguments.
+/// Routes through the Chutes-native `generate_media` tool and its live video models.
+pub fn imagine_video_instruction(args: &str) -> String {
+    let request = parse_media_request(args);
+    let Some(prompt) = request.prompt else {
+        return imagine_model_list_instruction("video");
+    };
+    format!(
+        "If generate_media or list_media_models is not in your tool list, call search_tool with query \"media\" first; they become available on the next step.\n\n\
+         Call the generate_media tool immediately with kind \"video\", passing the user's prompt below \
+         verbatim as `prompt` — do not rewrite, embellish, or expand it. {model_clause}\
+         Use `params` only when the user asked for concrete settings such as aspect ratio, duration, resolution, or audio; never invent them. \
+         If you need alternatives, call list_media_models with kind \"video\" first. \
+         Report generate_media's final error verbatim instead of retrying blindly. \
+         After the tool completes, briefly acknowledge and mention where the video was saved.\n\n\
+         Prompt: {prompt}",
+        model_clause = media_model_clause("video", &request.model),
     )
 }
 
@@ -276,6 +327,47 @@ mod tests {
         let text = imagine_instruction("8-bit pixel art of a castle");
         assert!(text.contains("8-bit pixel art of a castle"));
         assert!(text.contains("Omit `model`"));
+    }
+
+    #[test]
+    fn imagine_video_instruction_carries_prompt_verbatim() {
+        let text = imagine_video_instruction("a cat playing piano");
+        assert!(text.contains("a cat playing piano"));
+        assert!(text.contains("generate_media"));
+        assert!(text.contains("kind \"video\""));
+        assert!(text.contains("search_tool"));
+        assert!(text.contains("Omit `model`"));
+        assert!(!text.contains("image_gen"));
+    }
+
+    #[test]
+    fn imagine_video_instruction_lists_models_when_empty() {
+        let text = imagine_video_instruction("");
+        assert!(text.contains("list_media_models"));
+        assert!(text.contains("search_tool"));
+        assert!(!text.contains("generate_media"));
+        assert!(text.contains("count 0"));
+        assert!(text.contains("no video model is currently available"));
+        assert!(text.contains("/imagine-video <model> <description>"));
+    }
+
+    #[test]
+    fn imagine_video_instruction_accepts_short_versioned_model_names() {
+        let text = imagine_video_instruction("wan3.0 a cat playing piano");
+        assert!(text.contains("Pass model \"wan3.0\""));
+        assert!(text.contains("a cat playing piano"));
+        assert!(!text.contains("Omit `model`"));
+
+        let text = imagine_video_instruction("--model wan-3.0-prime a cat playing piano");
+        assert!(text.contains("Pass model \"wan-3.0-prime\""));
+        assert!(text.contains("a cat playing piano"));
+    }
+
+    #[test]
+    fn imagine_video_usage_message_mentions_video() {
+        let text = imagine_video_usage_message();
+        assert!(text.contains("/imagine-video [model] <description>"));
+        assert!(text.contains("video models"));
     }
 
     #[test]

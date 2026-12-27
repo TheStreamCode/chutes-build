@@ -139,6 +139,8 @@ their most recent 200 entries each.
 | `CHUTES_FFMPEG_EXECUTABLE` | FFmpeg/ffprobe override for video inspection and local media controls. |
 | `CHUTES_WARMUP` | Enable the compatible Chutes media warmup behavior. |
 | `CHUTES_COLD_START_RETRIES` | Configure bounded media cold-start retries. |
+| `CHUTES_VIDEO_POLL_TIMEOUT_SECS` | Maximum wait for an asynchronous Chutes video operation (default 900 seconds). |
+| `CHUTES_VIDEO_POLL_INTERVAL_MS` | Polling interval for asynchronous Chutes video operations (default 3000 ms). |
 | `CHUTES_ALLOW_UNKNOWN_PARAMS` | Allow model parameters absent from the discovered schema. |
 | `CHUTES_PROVENANCE` | Write generated-media provenance sidecars. |
 | `CHUTES_BUILD_MAX_PARALLEL_IMAGE_GEN_CALLS` | Cap parallel `generate_media` calls in one model step (default 8). |
@@ -147,8 +149,8 @@ their most recent 200 entries each.
 The parallel media-generation cap is per tool name, not shared. A burst at
 least twice the cap is discarded once and the step is retried with a reminder;
 any other over-cap keeps the first K calls and rejects the tail. The native
-`generate_media` tool takes the image budget (8) for all its calls. The image
-cap can also be set in `config.toml`:
+`generate_media` tool takes the image budget (8) for all its calls, including
+video. The image cap can also be set in `config.toml`:
 
 ```toml
 [tools.media_gen]

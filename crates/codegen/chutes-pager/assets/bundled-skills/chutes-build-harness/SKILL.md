@@ -54,7 +54,7 @@ reach MCP servers, and `search_tool` also loads deferred built-in tools such as
 browser, media, schedulers and Context7; loaded built-ins are called directly on
 the next step. `web_search` uses a direct public provider because the
 Chutes router has no Responses API; `web_fetch` retrieves a URL.
-Chutes ecosystem: `generate_media` (image, speech; omit `model`
+Chutes ecosystem: `generate_media` (image, video, speech; omit `model`
 to auto-select, or list/describe first), `list_media_models`,
 `describe_media_model`, `ocr_page`, `transcribe_audio`. `browser` drives a
 local Chrome/Edge session when configured. If one of these built-ins is not in
@@ -74,10 +74,11 @@ logs, or files.
 ## Slash commands (interactive TUI)
 
 `/model`, `/effort`, `/usage`, `/account`, `/imagine [model] <prompt>`,
-`/deep-research <query>`, `/workflow`, `/settings`, `/docs`, `/help`,
-`/feedback` (opens the public GitHub issue form; without a browser it prints
-the URL and copies the report). `/imagine` requires `generate_media`; it is not
-present in headless mode, where you call the tool directly.
+`/imagine-video [model] <prompt>`, `/deep-research <query>`, `/workflow`,
+`/settings`, `/docs`, `/help`, `/feedback` (opens the public GitHub issue form;
+without a browser it prints the URL and copies the report). `/imagine` and
+`/imagine-video` require `generate_media`; they are not present in headless
+mode, where you call the tool directly.
 
 ## Configuration and environment
 

@@ -1,6 +1,6 @@
 ---
 name: chutes-platform
-description: Complete Chutes platform reference. Use for Chutes API, models, routing, media, OCR, speech, quotas, billing, TEE attestation, errors, and how each maps to this CLI.
+description: Complete Chutes platform reference. Use for Chutes API, models, routing, media, video, OCR, speech, quotas, billing, TEE attestation, errors, and how each maps to this CLI.
 ---
 
 # Chutes platform reference
@@ -75,20 +75,25 @@ therefore reduces both latency and cost.
 
 ## Media chutes
 
-Image and speech chutes do not run on the gateway.
+Image, video, and speech chutes do not run on the gateway.
 Each has its own host (`https://<slug>.chutes.ai`) and a flat `POST /generate`
-call that returns raw media bytes. They render synchronously, bill per
-compute-second at the chute's GPU rate, and the public edge times out at about
-ten minutes. A 504 is an HTML error page, not media, so check the status and
+call that returns raw media bytes or an asynchronous operation. Most return
+media synchronously; some video chutes return `{id, status, status_url}`, which
+must be polled until the artifact is ready. They bill per compute-second or
+output second, and the public edge times out synchronous requests at about ten
+minutes. A 504 is an HTML error page, not media, so check the status and
 content type. Schemas differ per chute and published OpenAPI may be incomplete;
 the deployed chute source is authoritative (`GET
 https://api.chutes.ai/chutes/code/{chute_id}`).
 
 In Chutes Build, `generate_media` handles this end to end. It resolves a model
 from the live catalog, selects the right cord for the requested kind, fills the
-declared text field, validates the payload locally, and saves outputs inside the
-workspace. `/imagine [model] <prompt>` routes through it; omit the model to
-auto-select an available one, or provide one to choose explicitly.
+declared text field, validates the payload locally, polls asynchronous
+operations (default 900 s timeout, 3 s interval), and saves outputs inside the
+workspace. Video cords that take structured content receive a text part, and
+required fields with schema defaults are filled automatically. `/imagine [model]
+<prompt>` and `/imagine-video [model] <prompt>` route through it; omit the model
+to auto-select an available one, or provide one to choose explicitly.
 `list_media_models` and `describe_media_model` expose the live list and exact
 schema. These media and OCR built-ins may be deferred from the initial tool
 list; if one is not listed, call `search_tool` with its name first, then call
@@ -143,7 +148,7 @@ sessions, credentials, and generated artifacts local.
 Tools: `generate_media`, `list_media_models`, `describe_media_model`,
 `ocr_page`, `transcribe_audio`, `web_search`, `web_fetch`, and the
 account/usage commands. Slash commands: `/model`, `/effort`, `/imagine`,
-`/usage`, `/account`. Configuration:
+`/imagine-video`, `/usage`, `/account`. Configuration:
 `05-configuration.md`, `11-custom-models.md`, and `26-config-reference.md`.
 For anything not covered here, read those files and consult
 https://chutes.ai/docs and https://chutes.ai/news; official docs take precedence

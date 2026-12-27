@@ -17,6 +17,7 @@ use crate::types::tool::{ToolKind, ToolNamespace};
 #[serde(rename_all = "snake_case")]
 pub enum MediaKind {
     Image,
+    Video,
     Speech,
 }
 
@@ -24,6 +25,7 @@ impl MediaKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Image => "image",
+            Self::Video => "video",
             Self::Speech => "speech",
         }
     }
@@ -107,7 +109,7 @@ impl crate::types::tool_metadata::ToolMetadata for ListMediaModelsTool {
     }
 
     fn description_template(&self) -> &str {
-        "List public Chutes media models for image generation/editing and speech. This queries the live Chutes catalog and never exposes the API key."
+        "List public Chutes media models for image generation/editing, video, and speech. This queries the live Chutes catalog and never exposes the API key."
     }
 
     fn requires_expr(&self) -> Expr<ToolRequirement> {
@@ -268,7 +270,7 @@ impl crate::types::tool_metadata::ToolMetadata for GenerateMediaTool {
     }
 
     fn description_template(&self) -> &str {
-        "Generate or edit an image, or synthesize speech, with a Chutes model. For speech-to-text, prefer the transcribe_audio tool. `{kind, prompt}` is enough: when `model` is omitted the tool picks a currently available model of that kind from the live catalog, so no model name has to be guessed or hardcoded. When `model` is set it is resolved against the catalog (a chute id is the most direct form), the cord is selected, and the prompt is placed into the field that cord declares. Add `params` only for non-default settings (size, steps, voice) or to pass a workspace file as an input asset. Call describe_media_model only when a call reports a schema mismatch or you need an exact field name. Outputs and a provenance sidecar are saved only inside the current workspace."
+        "Generate or edit an image, generate a video, or synthesize speech with a Chutes model. For speech-to-text, prefer the transcribe_audio tool. `{kind, prompt}` is enough: when `model` is omitted the tool picks a currently available model of that kind from the live catalog, so no model name has to be guessed or hardcoded. When `model` is set it is resolved against the catalog (a chute id is the most direct form), the cord is selected, and the prompt is placed into the field that cord declares; video models that take structured content receive a text part. Required fields with schema defaults are filled automatically. Add `params` only for non-default settings (size, ratio, duration, resolution, steps, voice) or to pass a workspace file as an input asset. Call describe_media_model only when a call reports a schema mismatch or you need an exact field name. Outputs and a provenance sidecar are saved only inside the current workspace."
     }
 
     fn requires_expr(&self) -> Expr<ToolRequirement> {
@@ -344,6 +346,7 @@ impl chutes_tool_runtime::Tool for GenerateMediaTool {
                 ),
             ));
         }
+        inject_required_defaults(&cord.schema, &mut params);
         let allow_unknown = env_flag_default("CHUTES_ALLOW_UNKNOWN_PARAMS", false);
         if let Err(error) = validate_schema_fields(&cord.schema, &params, allow_unknown) {
             if inject_required_model(&cord.schema, &mut params, &resolved_model)
@@ -445,6 +448,7 @@ impl chutes_tool_runtime::Tool for GenerateMediaTool {
             schema_version: MediaArtifact::SCHEMA_VERSION,
             kind: match input.kind {
                 MediaKind::Image => MediaArtifactKind::Image,
+                MediaKind::Video => MediaArtifactKind::Video,
                 MediaKind::Speech => MediaArtifactKind::Speech,
             },
             path,
@@ -746,12 +750,7 @@ pub(crate) async fn resolve_model_detail(
     let wanted = normalize_model_key(model);
     let matched = records
         .iter()
-        .find(|record| {
-            ["slug", "name", "chute_id", "id"].iter().any(|field| {
-                first_string(record, &[*field])
-                    .is_some_and(|value| normalize_model_key(&value) == wanted)
-            })
-        })
+        .find(|record| model_keys(record).iter().any(|key| key == &wanted))
         .or_else(|| {
             records.iter().find(|record| {
                 ["slug", "name"].iter().any(|field| {
@@ -880,6 +879,30 @@ fn normalize_model_key(value: &str) -> String {
         .collect()
 }
 
+/// Normalized identifiers a caller may use for a catalog record: slug, name,
+/// ids, and the model name without its vendor prefix (`alibaba/wan-3.0` also
+/// answers to `wan3.0`).
+fn model_keys(record: &serde_json::Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut push = |value: &str| {
+        let key = normalize_model_key(value);
+        if !key.is_empty() && !keys.contains(&key) {
+            keys.push(key);
+        }
+    };
+    for field in ["slug", "name", "chute_id", "id"] {
+        if let Some(value) = first_string(record, &[field]) {
+            push(&value);
+        }
+    }
+    if let Some(name) = first_string(record, &["name"])
+        && let Some((_, short)) = name.rsplit_once('/')
+    {
+        push(short);
+    }
+    keys
+}
+
 /// Move caller fields under a cord's single object wrapper (`args`,
 /// `input_args`, ...). A caller naturally writes `width`/`height` at the top
 /// level, while these cords expect them inside the wrapper; merging here keeps
@@ -938,40 +961,65 @@ fn inject_required_model(
 /// Place `prompt` into the field this cord declares for free text, leaving an
 /// explicit `params` entry untouched.
 ///
-/// With no published schema it falls back to `prompt`, the overwhelmingly
-/// common field name. When a schema exists but declares no text field, nothing
-/// is inserted: guessing would trip unknown-field validation, whereas the
-/// resulting error names the fields the cord does accept.
+/// Cords can declare either a plain text field (`prompt`, `text`, ...) or a
+/// structured content array (`content: [{type: "text", text: ...}]`, as Wan
+/// 3.0 does). With no published schema it falls back to `prompt`, the
+/// overwhelmingly common field name. When a schema exists but declares no
+/// text input, nothing is inserted: guessing would trip unknown-field
+/// validation, whereas the resulting error names the fields the cord accepts.
 fn apply_prompt(
     schema: &Option<serde_json::Value>,
     params: &mut serde_json::Map<String, serde_json::Value>,
     prompt: &str,
 ) {
-    let Some((container, field)) = prompt_target(schema) else {
-        // A v2 chute can publish `{"properties":{"args":{"type":"any"}}}` without
-        // the nested properties (or with `$ref`s we cannot resolve). The prompt
-        // still belongs inside that single wrapper object.
-        if let Some(wrapper) = single_prompt_wrapper(schema) {
-            let entry = params
-                .entry(wrapper)
-                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-            if let Some(map) = entry.as_object_mut() {
-                map.entry("prompt")
-                    .or_insert_with(|| serde_json::Value::String(prompt.to_owned()));
-            }
-            return;
-        }
-        if schema.is_none() {
-            params
-                .entry("prompt")
+    if let Some((container, field)) = prompt_target(schema) {
+        insert_prompt_value(
+            params,
+            container.as_deref(),
+            &field,
+            serde_json::Value::String(prompt.to_owned()),
+        );
+        return;
+    }
+    if let Some((container, field)) = content_prompt_target(schema) {
+        insert_prompt_value(
+            params,
+            container.as_deref(),
+            &field,
+            serde_json::json!([{ "type": "text", "text": prompt }]),
+        );
+        return;
+    }
+    // A v2 chute can publish `{"properties":{"args":{"type":"any"}}}` without
+    // the nested properties (or with `$ref`s we cannot resolve). The prompt
+    // still belongs inside that single wrapper object.
+    if let Some(wrapper) = single_prompt_wrapper(schema) {
+        let entry = params
+            .entry(wrapper)
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if let Some(map) = entry.as_object_mut() {
+            map.entry("prompt")
                 .or_insert_with(|| serde_json::Value::String(prompt.to_owned()));
         }
         return;
-    };
+    }
+    if schema.is_none() {
+        params
+            .entry("prompt")
+            .or_insert_with(|| serde_json::Value::String(prompt.to_owned()));
+    }
+}
+
+fn insert_prompt_value(
+    params: &mut serde_json::Map<String, serde_json::Value>,
+    container: Option<&str>,
+    field: &str,
+    value: serde_json::Value,
+) {
     let slot = match container {
         Some(wrapper) => {
             let entry = params
-                .entry(wrapper)
+                .entry(wrapper.to_owned())
                 .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
             match entry.as_object_mut() {
                 Some(map) => map,
@@ -982,8 +1030,104 @@ fn apply_prompt(
         }
         None => params,
     };
-    slot.entry(field)
-        .or_insert_with(|| serde_json::Value::String(prompt.to_owned()));
+    slot.entry(field.to_owned()).or_insert(value);
+}
+
+/// Locate a structured content input such as `content: [{type, text, ...}]`
+/// as `(wrapper, field)`, descending one level into a single-object wrapper.
+fn content_prompt_target(schema: &Option<serde_json::Value>) -> Option<(Option<String>, String)> {
+    let properties = schema.as_ref()?.get("properties")?.as_object()?;
+    if let Some(field) = structured_content_field(properties) {
+        return Some((None, field));
+    }
+    properties.iter().find_map(|(key, value)| {
+        let nested = value.get("properties")?.as_object()?;
+        structured_content_field(nested).map(|field| (Some(key.clone()), field))
+    })
+}
+
+fn structured_content_field(
+    properties: &serde_json::Map<String, serde_json::Value>,
+) -> Option<String> {
+    properties
+        .iter()
+        .find_map(|(name, spec)| is_structured_prompt_array(spec).then(|| name.clone()))
+}
+
+fn is_structured_prompt_array(spec: &serde_json::Value) -> bool {
+    let Some(items) = spec.get("items") else {
+        return false;
+    };
+    let mut item_schemas = Vec::new();
+    match items {
+        serde_json::Value::Object(map) => {
+            for key in ["oneOf", "anyOf"] {
+                if let Some(options) = map.get(key).and_then(serde_json::Value::as_array) {
+                    item_schemas.extend(options.iter());
+                }
+            }
+            if item_schemas.is_empty() {
+                item_schemas.push(items);
+            }
+        }
+        serde_json::Value::Array(options) => item_schemas.extend(options.iter()),
+        _ => return false,
+    }
+    item_schemas.iter().any(|item| item_accepts_text_part(item))
+}
+
+fn item_accepts_text_part(item: &serde_json::Value) -> bool {
+    let Some(properties) = item
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return false;
+    };
+    let text_is_string = properties
+        .get("text")
+        .and_then(|spec| spec.get("type"))
+        .and_then(serde_json::Value::as_str)
+        == Some("string");
+    let type_is_text = properties
+        .get("type")
+        .and_then(|spec| spec.get("const"))
+        .and_then(serde_json::Value::as_str)
+        == Some("text");
+    text_is_string && type_is_text
+}
+
+/// Fill required top-level fields that declare a non-null schema default.
+/// Some published cords (the Wan 3.0 video models) mark `duration` required
+/// while giving it a default; JSON Schema validation does not apply defaults
+/// by itself, so do it before validating or sending.
+fn inject_required_defaults(
+    schema: &Option<serde_json::Value>,
+    params: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    let Some(schema) = schema.as_ref() else {
+        return;
+    };
+    let Some(properties) = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return;
+    };
+    let Some(required) = schema.get("required").and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for name in required.iter().filter_map(serde_json::Value::as_str) {
+        if params.contains_key(name) {
+            continue;
+        }
+        if let Some(default) = properties
+            .get(name)
+            .and_then(|spec| spec.get("default"))
+            .filter(|value| !value.is_null())
+        {
+            params.insert(name.to_owned(), default.clone());
+        }
+    }
 }
 
 /// Locate the prompt field as `(wrapper, field)`, descending one level into a
@@ -1092,6 +1236,7 @@ fn select_cord(
     }
     let preferences: &[&str] = match kind {
         MediaKind::Image => &["generate", "text-to-image", "text2image", "edit"],
+        MediaKind::Video => &["generate", "text-to-video", "image-to-video"],
         MediaKind::Speech => &["generate", "tts", "text-to-speech", "speak"],
     };
     preferences
@@ -1206,7 +1351,15 @@ fn close_object_schemas(schema: &mut serde_json::Value, close: bool) {
             {
                 map.insert("additionalProperties".to_owned(), serde_json::json!(false));
             }
-            for value in map.values_mut() {
+            for (key, value) in map.iter_mut() {
+                // `contains`, `if`/`then`/`else`, and `not` are predicate
+                // subschemas, not payload object definitions. Closing them
+                // would reject valid items that merely fail to mention every
+                // constrained property (Wan 3.0's `content.contains` names
+                // only `type`, for example).
+                if matches!(key.as_str(), "contains" | "if" | "then" | "else" | "not") {
+                    continue;
+                }
                 close_object_schemas(value, close);
             }
         }
@@ -1235,7 +1388,8 @@ const TEXT_FIELDS: &[&str] = &[
 /// Recursively walks `params` and base64-encodes any string value that
 /// resolves to a real file inside the workspace, so nested wrapper shapes
 /// some cords require (e.g. `{"args": {"image": "input.png"}}`) are handled
-/// the same as a top-level field.
+/// the same as a top-level field. Values under a `url` key become data URIs so
+/// structured inputs such as `image_url.url` accept local workspace images.
 async fn encode_workspace_assets(
     params: &mut serde_json::Map<String, serde_json::Value>,
     cwd: &Path,
@@ -1258,7 +1412,8 @@ fn encode_workspace_assets_in_value<'a>(
         }
         match value {
             serde_json::Value::String(candidate) => {
-                if let Some(encoded) = encode_workspace_file(candidate, cwd).await? {
+                let data_uri = key.eq_ignore_ascii_case("url");
+                if let Some(encoded) = encode_workspace_file(candidate, cwd, data_uri).await? {
                     *candidate = encoded;
                 }
             }
@@ -1281,7 +1436,11 @@ fn encode_workspace_assets_in_value<'a>(
     })
 }
 
-async fn encode_workspace_file(value: &str, cwd: &Path) -> Result<Option<String>, String> {
+async fn encode_workspace_file(
+    value: &str,
+    cwd: &Path,
+    data_uri: bool,
+) -> Result<Option<String>, String> {
     if value.len() > 1_024 || value.contains('\n') {
         return Ok(None);
     }
@@ -1315,9 +1474,14 @@ async fn encode_workspace_file(value: &str, cwd: &Path) -> Result<Option<String>
     let bytes = tokio::fs::read(canonical)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(Some(
-        base64::engine::general_purpose::STANDARD.encode(bytes),
-    ))
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    if data_uri {
+        let mime = infer::get(&bytes)
+            .map(|kind| kind.mime_type())
+            .unwrap_or("application/octet-stream");
+        return Ok(Some(format!("data:{mime};base64,{encoded}")));
+    }
+    Ok(Some(encoded))
 }
 
 async fn invoke_with_cold_start_retry(
@@ -1379,13 +1543,163 @@ async fn resolve_media_response(
     if !response.content_type.to_lowercase().contains("json") {
         return Ok(response);
     }
+    let cost = response.cost;
     let response_bytes = response
         .bytes()
         .ok_or_else(|| "JSON media response was not available in memory".to_owned())?;
     let value: serde_json::Value =
         serde_json::from_slice(response_bytes).map_err(|error| error.to_string())?;
-    let candidate = find_asset_string(&value)
-        .ok_or_else(|| "model returned JSON without a recognizable media asset".to_owned())?;
+    if let Some(candidate) = find_asset_string(&value).map(str::to_owned) {
+        return decode_media_candidate(client, &candidate, kind, cost).await;
+    }
+    if let Some(status_url) = value
+        .get("status_url")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+    {
+        return poll_operation_until_media(client, &status_url, value, kind, cost).await;
+    }
+    Err(format!(
+        "model returned JSON without a recognizable media asset (response shape: {})",
+        json_shape_summary(&value)
+    ))
+}
+
+/// Some chutes (the Wan 3.0 video models) submit an asynchronous operation and
+/// return `{id, status, status_url}` instead of media bytes. Poll that status
+/// endpoint until it carries an asset, a terminal error, or the timeout fires.
+async fn poll_operation_until_media(
+    client: &ChutesMediaClient,
+    status_url: &str,
+    initial: serde_json::Value,
+    kind: MediaKind,
+    cost: Option<f64>,
+) -> Result<MediaResponse, String> {
+    let timeout_secs =
+        env_usize("CHUTES_VIDEO_POLL_TIMEOUT_SECS", 900).clamp(1, 24 * 60 * 60) as u64;
+    let interval_ms = env_usize("CHUTES_VIDEO_POLL_INTERVAL_MS", 3_000).clamp(250, 60_000) as u64;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let mut current = initial;
+    loop {
+        if let Some(candidate) = find_asset_string(&current).map(str::to_owned) {
+            let cost = cost.or_else(|| operation_cost(&current));
+            return decode_media_candidate(client, &candidate, kind, cost).await;
+        }
+        if let Some(error) = operation_error(&current) {
+            return Err(error);
+        }
+        let status = current
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        if is_terminal_operation_status(status) {
+            return Err(format!(
+                "video operation ended with status `{status}` without a media asset (response shape: {})",
+                json_shape_summary(&current)
+            ));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "timed out after {timeout_secs}s waiting for video operation {status_url} (last status: {status})"
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(interval_ms)).await;
+        current = client
+            .poll_operation(status_url)
+            .await
+            .map_err(|error| format!("failed to poll video operation {status_url}: {error}"))?;
+    }
+}
+
+fn operation_cost(value: &serde_json::Value) -> Option<f64> {
+    let charge = value.get("charge")?;
+    charge
+        .get("amount")
+        .unwrap_or(charge)
+        .as_str()
+        .and_then(|amount| amount.parse().ok())
+        .or_else(|| charge.get("amount").unwrap_or(charge).as_f64())
+}
+
+fn operation_error(value: &serde_json::Value) -> Option<String> {
+    if let Some(error) = value.get("error").filter(|value| !value.is_null()) {
+        let message = error
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string());
+        return Some(format!(
+            "video operation failed: {}",
+            message.chars().take(500).collect::<String>()
+        ));
+    }
+    let status = value
+        .get("status")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if matches!(
+        status.to_ascii_lowercase().as_str(),
+        "failed" | "error" | "errored" | "cancelled" | "canceled" | "expired" | "rejected"
+    ) {
+        let detail = value
+            .get("detail")
+            .or_else(|| value.get("message"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("no error detail");
+        return Some(format!(
+            "video operation ended with status `{status}`: {detail}"
+        ));
+    }
+    if let Some(result) = value.get("result") {
+        if let Some(error) = result.get("error").filter(|error| !error.is_null()) {
+            return Some(format!("video operation failed: {error}"));
+        }
+        let result_status = result
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if is_terminal_operation_status(result_status)
+            && !matches!(
+                result_status.to_ascii_lowercase().as_str(),
+                "completed" | "complete" | "succeeded" | "success" | "done"
+            )
+        {
+            let detail = result
+                .get("detail")
+                .or_else(|| result.get("message"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("no error detail");
+            return Some(format!(
+                "video operation ended with status `{result_status}`: {detail}"
+            ));
+        }
+    }
+    None
+}
+
+fn is_terminal_operation_status(status: &str) -> bool {
+    matches!(
+        status.to_ascii_lowercase().as_str(),
+        "failed"
+            | "error"
+            | "errored"
+            | "cancelled"
+            | "canceled"
+            | "expired"
+            | "rejected"
+            | "complete"
+            | "completed"
+            | "succeeded"
+            | "success"
+            | "done"
+    )
+}
+
+async fn decode_media_candidate(
+    client: &ChutesMediaClient,
+    candidate: &str,
+    kind: MediaKind,
+    cost: Option<f64>,
+) -> Result<MediaResponse, String> {
     if let Some((metadata, encoded)) = candidate
         .strip_prefix("data:")
         .and_then(|value| value.split_once(','))
@@ -1400,7 +1714,7 @@ async fn resolve_media_response(
         return Ok(MediaResponse::from_bytes(
             bytes,
             content_type.to_owned(),
-            response.cost,
+            cost,
         ));
     }
     if candidate.starts_with("https://") || candidate.starts_with("http://") {
@@ -1408,7 +1722,7 @@ async fn resolve_media_response(
             .download(candidate)
             .await
             .map_err(|error| error.to_string())?;
-        downloaded.cost = response.cost.or(downloaded.cost);
+        downloaded.cost = cost.or(downloaded.cost);
         return Ok(downloaded);
     }
     let bytes = base64::engine::general_purpose::STANDARD
@@ -1417,8 +1731,59 @@ async fn resolve_media_response(
     Ok(MediaResponse::from_bytes(
         bytes,
         default_content_type(kind).to_owned(),
-        response.cost,
+        cost,
     ))
+}
+
+/// Compact schema-like summary of a JSON response for error messages: keys and
+/// short scalar values only, never long base64 payloads.
+fn json_shape_summary(value: &serde_json::Value) -> String {
+    fn walk(value: &serde_json::Value, depth: usize, out: &mut String) {
+        if depth > 3 {
+            out.push_str("...");
+            return;
+        }
+        match value {
+            serde_json::Value::Object(map) => {
+                out.push('{');
+                for (index, (key, child)) in map.iter().take(20).enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(key);
+                    out.push(':');
+                    walk(child, depth + 1, out);
+                }
+                if map.len() > 20 {
+                    out.push_str(", ...");
+                }
+                out.push('}');
+            }
+            serde_json::Value::Array(items) => {
+                out.push('[');
+                for (index, child) in items.iter().take(3).enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    walk(child, depth + 1, out);
+                }
+                if items.len() > 3 {
+                    out.push_str(", ...");
+                }
+                out.push(']');
+            }
+            serde_json::Value::String(text) if text.chars().count() <= 160 => {
+                out.push_str(&format!("{text:?}"));
+            }
+            serde_json::Value::String(text) => {
+                out.push_str(&format!("<string len={}>", text.len()));
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    walk(value, 0, &mut out);
+    out
 }
 
 fn find_asset_string(value: &serde_json::Value) -> Option<&str> {
@@ -1426,6 +1791,10 @@ fn find_asset_string(value: &serde_json::Value) -> Option<&str> {
         "url",
         "image_url",
         "video_url",
+        "video_b64",
+        "video_base64",
+        "videos",
+        "artifacts",
         "audio_url",
         "result_url",
         "output_url",
@@ -1548,6 +1917,7 @@ fn assert_content_type(kind: MediaKind, content_type: &str) -> Result<(), String
     }
     let expected = match kind {
         MediaKind::Image => "image/",
+        MediaKind::Video => "video/",
         MediaKind::Speech => "audio/",
     };
     if ["image/", "video/", "audio/"]
@@ -1592,6 +1962,7 @@ fn verify_media_content(kind: MediaKind, bytes: &[u8]) -> Result<Option<infer::T
     };
     let expected_family = match kind {
         MediaKind::Image => "image/",
+        MediaKind::Video => "video/",
         MediaKind::Speech => "audio/",
     };
     if !detected.mime_type().starts_with(expected_family) {
@@ -1645,6 +2016,7 @@ fn extension_for(content_type: &str, kind: MediaKind) -> &'static str {
         "audio/flac" => "flac",
         _ => match kind {
             MediaKind::Image => "png",
+            MediaKind::Video => "mp4",
             MediaKind::Speech => "wav",
         },
     }
@@ -1653,27 +2025,51 @@ fn extension_for(content_type: &str, kind: MediaKind) -> &'static str {
 fn default_content_type(kind: MediaKind) -> &'static str {
     match kind {
         MediaKind::Image => "image/png",
+        MediaKind::Video => "video/mp4",
         MediaKind::Speech => "audio/wav",
     }
 }
 
 fn infer_kind(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
-    // Speech first: audio chutes can mention images or diffusion in a
-    // multimodal readme, so the image branch must not see them first.
+    // Video first: video chutes describe themselves as "diffusion" and say
+    // "image" (image-to-video), so the image branch must not see them first.
     [
-        "tts",
-        "text-to-speech",
-        "text to speech",
-        "speech synthesis",
-        "speech generation",
-        "voice cloning",
-        "voice design",
-        "speak",
+        "video",
+        "text2video",
+        "text-to-video",
+        "image2video",
+        "image-to-video",
+        "i2v",
+        "t2v",
+        "animate",
+        "wan2",
+        "wan3",
+        "wan-3",
+        "wan 3",
+        "ltx",
+        "cogvideo",
+        "hunyuanvideo",
+        "mp4",
     ]
     .iter()
     .any(|term| text.contains(term))
-    .then_some("speech")
+    .then_some("video")
+    .or_else(|| {
+        [
+            "tts",
+            "text-to-speech",
+            "text to speech",
+            "speech synthesis",
+            "speech generation",
+            "voice cloning",
+            "voice design",
+            "speak",
+        ]
+        .iter()
+        .any(|term| text.contains(term))
+        .then_some("speech")
+    })
     .or_else(|| {
         [
             "image",
@@ -1757,6 +2153,131 @@ mod tests {
 
     fn object(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
         value.as_object().cloned().expect("object")
+    }
+
+    fn wan_video_schema() -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "required": ["content", "duration"],
+            "additionalProperties": false,
+            "properties": {
+                "content": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 11,
+                    "allOf": [
+                        {
+                            "contains": {
+                                "type": "object",
+                                "required": ["role"],
+                                "properties": { "role": { "enum": ["first_frame"] } }
+                            },
+                            "maxContains": 1,
+                            "minContains": 0
+                        },
+                        {
+                            "contains": {
+                                "type": "object",
+                                "required": ["role"],
+                                "properties": { "role": { "enum": ["last_frame"] } }
+                            },
+                            "maxContains": 1,
+                            "minContains": 0
+                        },
+                        {
+                            "not": {
+                                "allOf": [
+                                    {
+                                        "contains": {
+                                            "type": "object",
+                                            "required": ["role"],
+                                            "properties": {
+                                                "role": { "enum": ["first_frame", "last_frame"] }
+                                            }
+                                        },
+                                        "minContains": 1
+                                    },
+                                    {
+                                        "contains": {
+                                            "type": "object",
+                                            "required": ["role"],
+                                            "properties": { "role": { "enum": ["reference_image"] } }
+                                        },
+                                        "minContains": 1
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "if": {
+                                "contains": {
+                                    "type": "object",
+                                    "required": ["role"],
+                                    "properties": { "role": { "enum": ["last_frame"] } }
+                                },
+                                "minContains": 1
+                            },
+                            "then": {
+                                "contains": {
+                                    "type": "object",
+                                    "required": ["role"],
+                                    "properties": { "role": { "enum": ["first_frame"] } }
+                                },
+                                "minContains": 1
+                            }
+                        }
+                    ],
+                    "items": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "required": ["type", "text"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "type": { "const": "text" },
+                                    "text": { "type": "string" }
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "required": ["type", "image_url", "role"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "type": { "const": "image_url" },
+                                    "role": { "enum": ["first_frame", "last_frame", "reference_image"] },
+                                    "image_url": {
+                                        "type": "object",
+                                        "required": ["url"],
+                                        "additionalProperties": false,
+                                        "properties": { "url": { "type": "string" } }
+                                    }
+                                }
+                            }
+                        ]
+                    },
+                    "contains": {
+                        "type": "object",
+                        "properties": { "type": { "const": "text" } }
+                    },
+                    "minContains": 1,
+                    "maxContains": 1,
+                    "prefixItems": [
+                        {
+                            "type": "object",
+                            "required": ["type", "text"],
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": { "const": "text" },
+                                "text": { "type": "string" }
+                            }
+                        }
+                    ]
+                },
+                "duration": { "type": "integer", "default": 5, "minimum": 2, "maximum": 30 },
+                "resolution": { "enum": ["480p", "720p", "1080p"], "default": "720p" },
+                "ratio": { "enum": ["16:9", "9:16", "adaptive"] }
+            }
+        })
     }
 
     #[test]
@@ -1884,6 +2405,41 @@ mod tests {
     /// unknown-field validation; staying out of the way lets the caller get an
     /// error that names the real fields instead.
     #[test]
+    fn video_prompt_fills_structured_content_and_required_defaults() {
+        let schema = Some(wan_video_schema());
+        let mut params = serde_json::Map::new();
+        apply_prompt(&schema, &mut params, "a cat playing piano");
+        inject_required_defaults(&schema, &mut params);
+        assert_eq!(
+            params.get("content"),
+            Some(&serde_json::json!([
+                { "type": "text", "text": "a cat playing piano" }
+            ]))
+        );
+        assert_eq!(params.get("duration"), Some(&serde_json::json!(5)));
+        assert!(validate_schema_fields(&schema, &params, false).is_ok());
+    }
+
+    #[test]
+    fn explicit_video_content_and_duration_survive_prompt_and_defaults() {
+        let schema = Some(wan_video_schema());
+        let mut params = object(serde_json::json!({
+            "content": [{ "type": "text", "text": "explicit prompt" }],
+            "duration": 10
+        }));
+        apply_prompt(&schema, &mut params, "shorthand prompt");
+        inject_required_defaults(&schema, &mut params);
+        assert_eq!(
+            params.get("content"),
+            Some(&serde_json::json!([
+                { "type": "text", "text": "explicit prompt" }
+            ]))
+        );
+        assert_eq!(params.get("duration"), Some(&serde_json::json!(10)));
+        assert!(validate_schema_fields(&schema, &params, false).is_ok());
+    }
+
+    #[test]
     fn prompt_goes_inside_an_unresolvable_args_wrapper() {
         // v2 chutes publish `{"properties":{"args":{"$ref":...}}}`; the prompt
         // belongs inside the wrapper even when its nested properties are missing.
@@ -1964,6 +2520,19 @@ mod tests {
     }
 
     #[test]
+    fn model_keys_include_the_vendor_stripped_name() {
+        let record = serde_json::json!({
+            "chute_id": "f45fe8f0-7325-5da0-b0a4-a88d914d0405",
+            "slug": "chutes-alibaba-wan-3-0",
+            "name": "alibaba/wan-3.0"
+        });
+        let keys = model_keys(&record);
+        assert!(keys.contains(&normalize_model_key("wan3.0")));
+        assert!(keys.contains(&normalize_model_key("alibaba/wan-3.0")));
+        assert!(keys.contains(&normalize_model_key("chutes-alibaba-wan-3-0")));
+    }
+
+    #[test]
     fn invoke_url_does_not_duplicate_owner() {
         let detail = serde_json::json!({ "username": "mike", "slug": "mike-flux" });
         assert_eq!(
@@ -1983,6 +2552,8 @@ mod tests {
         let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF";
         let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
         let gif = b"GIF89a\x01\x00\x01\x00";
+        let mp4 = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41";
+        let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01";
         let wav = b"RIFF\x00\x00\x00\x00WAVEfmt ";
         let mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00";
         let ogg = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00";
@@ -1993,6 +2564,8 @@ mod tests {
             (&jpeg[..], MediaKind::Image, "jpeg"),
             (&webp[..], MediaKind::Image, "webp"),
             (&gif[..], MediaKind::Image, "gif"),
+            (&mp4[..], MediaKind::Video, "mp4"),
+            (&webm[..], MediaKind::Video, "webm"),
             (&wav[..], MediaKind::Speech, "wav"),
             (&mp3[..], MediaKind::Speech, "mp3"),
             (&ogg[..], MediaKind::Speech, "ogg"),
@@ -2033,6 +2606,97 @@ mod tests {
         let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
         let detected = verify_media_content(MediaKind::Image, png).unwrap();
         assert_eq!(detected.unwrap().mime_type(), "image/png");
+    }
+
+    #[test]
+    fn video_content_type_extensions_and_defaults() {
+        assert!(assert_content_type(MediaKind::Video, "video/mp4").is_ok());
+        assert!(assert_content_type(MediaKind::Video, "video/webm; codecs=vp9").is_ok());
+        assert!(assert_content_type(MediaKind::Video, "image/png").is_err());
+        assert_eq!(
+            extension_for("application/octet-stream", MediaKind::Video),
+            "mp4"
+        );
+        assert_eq!(extension_for("video/mp4", MediaKind::Video), "mp4");
+        assert_eq!(extension_for("video/webm", MediaKind::Video), "webm");
+        assert_eq!(default_content_type(MediaKind::Video), "video/mp4");
+    }
+
+    #[test]
+    fn find_asset_string_recognizes_video_fields() {
+        assert_eq!(
+            find_asset_string(&serde_json::json!({
+                "video_url": "https://cdn.example/video.mp4"
+            })),
+            Some("https://cdn.example/video.mp4")
+        );
+        assert_eq!(
+            find_asset_string(&serde_json::json!({ "video_b64": "QUJD" })),
+            Some("QUJD")
+        );
+        assert_eq!(
+            find_asset_string(&serde_json::json!({ "video_base64": "REVG" })),
+            Some("REVG")
+        );
+    }
+
+    #[test]
+    fn async_video_operation_status_is_classified() {
+        let submitted = serde_json::json!({
+            "id": "op-1",
+            "status": "submitted",
+            "status_url": "https://api.chutes.ai/external/operations/op-1",
+            "result": null,
+            "error": null
+        });
+        assert_eq!(find_asset_string(&submitted), None);
+        assert_eq!(operation_error(&submitted), None);
+        assert!(!is_terminal_operation_status("submitted"));
+        assert!(!is_terminal_operation_status("running"));
+
+        let completed = serde_json::json!({
+            "status": "completed",
+            "result": { "video_url": "https://cdn.example/video.mp4" }
+        });
+        assert_eq!(
+            find_asset_string(&completed),
+            Some("https://cdn.example/video.mp4")
+        );
+        assert!(is_terminal_operation_status("completed"));
+
+        let actual = serde_json::json!({
+            "id": "op-1",
+            "status": "succeeded",
+            "status_url": "https://api.chutes.ai/external/operations/op-1",
+            "charge": { "amount": "0.08" },
+            "result": {
+                "status": "complete",
+                "artifact_count": 1,
+                "artifacts": [{
+                    "index": 0,
+                    "kind": "video",
+                    "content_type": "video/mp4",
+                    "available": true,
+                    "url": "https://api.chutes.ai/external/operations/op-1/artifacts/0"
+                }]
+            }
+        });
+        assert_eq!(
+            find_asset_string(&actual),
+            Some("https://api.chutes.ai/external/operations/op-1/artifacts/0")
+        );
+        assert_eq!(operation_cost(&actual), Some(0.08));
+        assert_eq!(operation_error(&actual), None);
+        assert!(is_terminal_operation_status("complete"));
+
+        let failed = serde_json::json!({
+            "status": "failed",
+            "error": "content policy rejection"
+        });
+        assert_eq!(
+            operation_error(&failed).as_deref(),
+            Some("video operation failed: content policy rejection")
+        );
     }
 
     #[test]
@@ -2203,6 +2867,38 @@ mod tests {
             schema, original,
             "allow_unknown must not alter provider schema"
         );
+    }
+
+    #[tokio::test]
+    async fn url_fields_encode_workspace_files_as_data_uris() {
+        with_asset_encoding_lock(|| async {
+            let root = tempfile::tempdir().unwrap();
+            let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+            std::fs::write(root.path().join("first.png"), png).unwrap();
+            let mut params = serde_json::json!({
+                "content": [{
+                    "type": "image_url",
+                    "role": "first_frame",
+                    "image_url": { "url": "first.png" }
+                }]
+            })
+            .as_object()
+            .cloned()
+            .unwrap();
+            encode_workspace_assets(&mut params, root.path())
+                .await
+                .unwrap();
+            let url = params["content"][0]["image_url"]["url"].as_str().unwrap();
+            let prefix = "data:image/png;base64,";
+            assert!(url.starts_with(prefix), "{url}");
+            assert_eq!(
+                base64::engine::general_purpose::STANDARD
+                    .decode(&url[prefix.len()..])
+                    .unwrap(),
+                png
+            );
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -2428,6 +3124,10 @@ mod tests {
                 .contains("No image models are currently available")
         );
         assert!(
+            empty_media_message(Some(MediaKind::Video))
+                .contains("No video models are currently available")
+        );
+        assert!(
             empty_media_message(Some(MediaKind::Speech))
                 .contains("No speech models are currently available")
         );
@@ -2487,6 +3187,47 @@ mod tests {
         assert_eq!(
             media_candidates(&catalog, MediaKind::Image, Some("vonkaiser-z-image-turbo")),
             vec!["vonkaiser-qwen-image-edit-2511".to_owned()]
+        );
+    }
+
+    /// Video chutes publish schemas that mention `image_url` for image-to-video
+    /// and call themselves "diffusion"; they must stay video and never leak
+    /// into image candidates.
+    #[test]
+    fn video_candidates_include_wan_models_and_never_image() {
+        let catalog = serde_json::json!([
+            {
+                "chute_id": "f45fe8f0-7325-5da0-b0a4-a88d914d0405",
+                "slug": "chutes-alibaba-wan-3-0",
+                "name": "alibaba/wan-3.0",
+                "tagline": "Wan 3.0 video generation",
+                "hot": true,
+                "cords": [{
+                    "method": "POST",
+                    "path": "/generate",
+                    "input_schema": wan_video_schema()
+                }]
+            },
+            {
+                "chute_id": "image-id",
+                "slug": "vonkaiser-z-image-turbo",
+                "tagline": "Z-Image Turbo: fast text-to-image generation",
+                "hot": true
+            },
+            {
+                "chute_id": "chat-id",
+                "slug": "chutes-nemotron-omni",
+                "tagline": "Multimodal reasoning: video, audio, image, and text",
+                "standard_template": "vllm"
+            }
+        ]);
+        assert_eq!(
+            media_candidates(&catalog, MediaKind::Video, None),
+            vec!["chutes-alibaba-wan-3-0".to_owned()]
+        );
+        assert_eq!(
+            media_candidates(&catalog, MediaKind::Image, None),
+            vec!["vonkaiser-z-image-turbo".to_owned()]
         );
     }
 

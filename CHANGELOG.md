@@ -4,6 +4,10 @@ All notable changes to Chutes Build are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Native video generation through `generate_media` and `/imagine-video [model] <description>`. Video models are selected from the live Chutes catalog or named explicitly, structured video prompt schemas such as Wan 3.0 are handled automatically, asynchronous video operations (`status_url`) are polled until ready, and outputs are saved as workspace artifacts.
+
 ## [2.0.14] - 2026-12-20
 
 ### Fixed

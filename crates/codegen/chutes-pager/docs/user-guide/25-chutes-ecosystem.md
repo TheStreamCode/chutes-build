@@ -100,19 +100,23 @@ the separate marketplace/wallet balance used by third-party chutes.
 Use the native media tools for generation and editing. `generate_media` is
 self-contained: it resolves the model name against the catalog, selects the
 cord for the requested kind, and places `prompt` into the text field that cord
-declares, so `{model, kind, prompt}` is a complete call. Extra settings go in
-`params`; if a cord expects them inside an `args` or `input_args` wrapper, the
-tool moves them there and fills a required `model` automatically. Because each
-public chute exposes different cords and schemas, payloads are validated
-locally first; a mismatch reports the fields that cord accepts, and
-`describe_media_model` remains available when an exact schema is needed up
-front.
+declares, including a structured `content` text part for video models such as
+Wan 3.0. Required fields with schema defaults are filled automatically, so
+`{model, kind, prompt}` is a complete call. Extra settings go in `params`; if a
+cord expects them inside an `args` or `input_args` wrapper, the tool moves them
+there and fills a required `model` automatically. Because each public chute
+exposes different cords and schemas, payloads are validated locally first; a
+mismatch reports the fields that cord accepts, and `describe_media_model`
+remains available when an exact schema is needed up front. Video chutes that
+submit an asynchronous operation (`status_url`) are polled automatically until
+the artifact is ready; the wait defaults to 900 seconds and the polling
+interval to 3 seconds.
 
 ## Capability defaults
 
 Single-purpose tools ship with a pinned default chute, overridable per call.
 `generate_media` instead resolves the model name against the live catalog, so
-new image and speech chutes work with no client update.
+new image, video, and speech chutes work with no client update.
 
 Some optional built-in tools, including media, OCR, browser, scheduler and
 Context7 tools, are deferred from the initial tool list. If one is not listed,
@@ -125,6 +129,7 @@ the next model step and are then called directly.
 | Speech-to-text | `transcribe_audio` | [vonkaiser-audiodojo](https://chutes.ai/docs/models/vonkaiser-audiodojo) |
 | Image generation | `generate_media` | Live catalog: `/imagine <prompt>` auto-selects an available model, `/imagine <model> <prompt>` picks one |
 | Image editing | `generate_media` | Live catalog, e.g. [vonkaiser-qwen-image-edit-2511](https://chutes.ai/docs/models/vonkaiser-qwen-image-edit-2511) |
+| Video generation | `generate_media` | Live catalog: `/imagine-video <prompt>` auto-selects an available model, `/imagine-video <model> <prompt>` picks one |
 
 Media models are resolved against the live Chutes catalog on every call: a
 requested model that disappeared falls back to an available generation model

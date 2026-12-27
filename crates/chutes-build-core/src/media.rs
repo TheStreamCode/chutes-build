@@ -168,6 +168,14 @@ impl ChutesMediaClient {
         response_to_media(response).await
     }
 
+    /// Read the JSON status of an asynchronous Chutes operation. The URL must
+    /// belong to a Chutes HTTPS host so the API key is never sent elsewhere.
+    pub async fn poll_operation(&self, status_url: &str) -> Result<serde_json::Value, MediaError> {
+        let url = validate_chutes_invocation_url(status_url)?;
+        self.send_json(self.http.get(url).header(ACCEPT, "application/json"))
+            .await
+    }
+
     pub async fn download(&self, url: &str) -> Result<MediaResponse, MediaError> {
         let url = validate_download_url(url)?;
         let mut request = self.http.get(url.clone()).header(ACCEPT, "*/*");
@@ -466,6 +474,9 @@ mod tests {
     fn invocation_credentials_are_restricted_to_chutes_https_hosts() {
         assert!(validate_chutes_invocation_url("https://demo.chutes.ai/generate").is_ok());
         assert!(validate_chutes_invocation_url("https://chutes.ai/generate").is_ok());
+        assert!(
+            validate_chutes_invocation_url("https://api.chutes.ai/external/operations/abc").is_ok()
+        );
         assert!(validate_chutes_invocation_url("https://chutes.ai.evil.example/generate").is_err());
         assert!(validate_chutes_invocation_url("http://demo.chutes.ai/generate").is_err());
         assert!(validate_chutes_invocation_url("https://example.com/generate").is_err());

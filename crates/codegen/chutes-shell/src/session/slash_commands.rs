@@ -484,6 +484,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "hooks-untrust",
     "howto",
     "imagine",
+    "imagine-video",
     "import-claude",
     "jump",
     "login",

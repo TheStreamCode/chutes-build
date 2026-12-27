@@ -110,8 +110,8 @@ respect_gitignore = false              # default: false; set true to make every 
 # Per tool name. First 2×-or-more burst: discard that step and retry once.
 # Any other over-cap (including a second 2× burst) keeps the first K.
 # Default: image 8. The native `generate_media` tool takes the image budget
-# (8) for all its calls. The video cap is inert: the legacy video tools were
-# removed in 2.0.3.
+# (8) for all its calls, including video. The video cap is inert: the legacy
+# video tools were removed in 2.0.3.
 # Env var CHUTES_BUILD_MAX_PARALLEL_IMAGE_GEN_CALLS overrides this value
 # (see environment-variables doc).
 # [tools.media_gen]

@@ -124,7 +124,7 @@ Browser automation needs Chrome or Edge, or `CHUTES_BROWSER_EXECUTABLE`. Video i
 
 ### No model available for a media category
 
-If the live catalog has no model for a requested category, `/imagine` and `generate_media` report that no model is available and do not invent one. Image and speech are the supported generation categories; retry later or pick another category.
+If the live catalog has no model for a requested category, `/imagine`, `/imagine-video`, and `generate_media` report that no model is available and do not invent one. Image, video, and speech are the supported generation categories; retry later or pick another category.
 
 ## Development
 

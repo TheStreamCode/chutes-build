@@ -258,6 +258,27 @@ publishes one.
 /imagine
 ```
 
+### `/imagine-video [model] <description>`
+
+Generate a video through the Chutes-native `generate_media` tool. The model
+list changes over time, so no model is hardcoded: `/imagine-video <description>`
+picks a currently available video model from the live Chutes catalog, and
+`/imagine-video <model> <description>` uses the model you name (`--model <model>`
+is the unambiguous form). Short live names such as `wan3.0` work as well as full
+slugs and chute ids. Bare `/imagine-video` lists the video models that are
+available right now. Text prompts are placed into the structured `content`
+field when a video model requires one; extra settings such as aspect ratio,
+duration, or resolution go through `generate_media` parameters. Asynchronous
+video operations are polled automatically until the video is ready. If no video
+model is available, the command says so explicitly instead of inventing a
+model; video generation stays unavailable until Chutes publishes one.
+
+```
+/imagine-video a cat playing piano in a jazz club
+/imagine-video wan3.0 a cat playing piano in a jazz club
+/imagine-video
+```
+
 ---
 
 ## Scheduling
