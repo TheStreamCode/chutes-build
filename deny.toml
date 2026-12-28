@@ -41,6 +41,7 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained as a standalone crate (merged into zbus 6), not vulnerable. Transitive through zbus 5.14 (ashpd, dark-light theme detection); only a zbus 5→6 migration closes it." },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained as a standalone crate (merged into zbus 6), not vulnerable. Transitive through zbus 5.14 (ashpd, dark-light theme detection); only a zbus 5→6 migration closes it." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained as a standalone crate (provided by zbus 6), not vulnerable. Transitive through zbus 5.14 (ashpd, dark-light theme detection); only a zbus 5→6 migration closes it." },
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.14.0: the fix is in zbus 6.9.0; this workspace pins zbus 5 (direct dependency of chutes-system-power and via ashpd -> dark-light 2.0.0). A zbus 5 -> 6 migration is a separate dependency change, like the other zbus 5 advisories above." },
     # Arrived with the live advisory DB on 2026-12-04. Both are maintenance
     # notices, not vulnerabilities, and both crates are on their latest release,
     # so no bump closes them. The reasons record the reachability check.
