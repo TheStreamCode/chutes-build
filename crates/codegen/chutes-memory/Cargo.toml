@@ -32,7 +32,7 @@ rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # sqlite-vec: vec0 virtual table for KNN vector search.
-sqlite-vec = "=0.1.7-alpha.2"
+sqlite-vec = "=0.1.10-alpha.4"
 tar = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
