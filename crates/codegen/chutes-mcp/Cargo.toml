@@ -45,7 +45,7 @@ chutes-config = { workspace = true }
 # For mcp_http_client.rs (rmcp trait signatures). Must match rmcp 3.x's own
 # versions or the trait types won't unify.
 http = { workspace = true }
-sse-stream = "0.2"
+sse-stream = "0.3"
 
 # Deps for servers.rs.
 agent-client-protocol = { workspace = true }
